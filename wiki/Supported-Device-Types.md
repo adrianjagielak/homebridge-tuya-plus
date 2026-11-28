@@ -1209,7 +1209,7 @@ Air purifiers exposed as a HomeKit Air Purifier with on/off, an auto mode, fan-s
 ```
 
 ### Dehumidifiers
-Dehumidifiers exposed as a HomeKit Humidifier/Dehumidifier with a target-humidity slider and optional fan-speed and child-lock controls. The data-points are fixed; only the options below are configurable.
+Dehumidifiers exposed as a HomeKit Humidifier/Dehumidifier with a target-humidity slider, current humidity and temperature, and optional fan-speed and child-lock controls. The data-points default to the values below and can each be overridden for devices that number them differently.
 
 ```json5
 {
@@ -1237,12 +1237,45 @@ Dehumidifiers exposed as a HomeKit Humidifier/Dehumidifier with a target-humidit
     "maxSpeed": 2,
     "speedSteps": 1,
 
+    /* For devices whose fan speed is a word rather than a number: the values,
+       lowest first. The slider then has one stop per value and minSpeed /
+       maxSpeed / speedSteps are ignored. */
+    "fanSpeedValues": ["low", "high"],
+
     /* This device has no child-lock data-point — hides the lock control entirely. Default: false */
     "noChildLock": true,
 
     /* Keep the child-lock control visible but make toggling it a no-op
        (useful if the device exposes the lock DP but doesn't honour writes). Default: false */
-    "noLock": true
+    "noLock": true,
+
+    /* Data-point overrides. Defaults shown. The older `dps<Name>` spelling
+       (e.g. "dpsHumidity") is still accepted. */
+    "dpActive": 1,
+    "dpHumidity": 4,              /* target humidity */
+    "dpFanSpeed": 6,
+    "dpChildLock": 7,
+    "dpTankState": 11,
+    "dpCurrentTemperature": 103,
+    "dpCurrentHumidity": 104
+}
+```
+
+For example, a Pro Breeze 20L compressor dehumidifier reports power on DP 1, target humidity (30–80%) on 2, fan speed as `"low"`/`"high"` on 4, room humidity on 6, room temperature on 7 and child lock on 16:
+
+```json5
+{
+    "name": "Dehumidifier",
+    "type": "Dehumidifier",
+    "id": "032000123456789abcde",
+    "key": "0123456789abcdef",
+    "minHumidity": 30,
+    "dpHumidity": 2,
+    "dpFanSpeed": 4,
+    "fanSpeedValues": ["low", "high"],
+    "dpCurrentHumidity": 6,
+    "dpCurrentTemperature": 7,
+    "dpChildLock": 16
 }
 ```
 
