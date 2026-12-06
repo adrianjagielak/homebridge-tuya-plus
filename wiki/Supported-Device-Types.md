@@ -435,6 +435,8 @@ Some wall-mounted fan heaters put more than _low_ and _high_ on the same data po
 * `autoModeValue`: the `dpRotationSpeed` value that HomeKit's **Auto** mode selects, typically a thermostat-driven setting.
 * `heatModeValue`: the heat level set when switching to **Heat** from Cool or Auto. Default: the last `fanSpeedValues` entry (or `cmdHigh`).
 * `dpSwing`: a boolean oscillation data point, shown as the Home app's **Oscillate** switch.
+* `powerOnModeValue`: the `dpRotationSpeed` value set whenever the device is switched on, whatever switched it on (HomeKit, the Tuya app or the device's own button), e.g. a heat level so the heater never starts in fan-only mode. A mode picked in HomeKit to switch it on, or a level the device reports together with the power on, is kept.
+* `swingOnPowerOn`: `true` switches oscillation (`dpSwing`) back on whenever the device is switched on, for heaters that turn it off at every power on. Switching it off in HomeKit afterwards still works.
 
 With `coolModeValue` or `autoModeValue` set, the Home app's mode picker offers them next to Heat. The Home app needs a cooling threshold to draw those modes, so the accessory also exposes one; heaters have a single setpoint, so that threshold is display-only and never sent to the device (in Auto, only the lower handle, the heating threshold, is the real setpoint).
 
@@ -454,6 +456,8 @@ With `coolModeValue` or `autoModeValue` set, the Home app's mode picker offers t
     "coolModeValue": "off",
     "autoModeValue": "auto",
     "dpSwing": 102,
+    "powerOnModeValue": "2",
+    "swingOnPowerOn": true,
     "noChildLock": true,
     "noTemperatureUnit": true,
     "minTemperature": 10,

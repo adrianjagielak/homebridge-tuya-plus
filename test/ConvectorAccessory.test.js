@@ -265,4 +265,116 @@ describe('ConvectorAccessory._registerCharacteristics', () => {
         const { service } = register({ '7': true, '102': true }, { dpSwing: 102 });
         expect(requestedCharacteristics(service)).toContain(HAP.Characteristic.SwingMode);
     });
+    describe('swingOnPowerOn', () => {
+        // `changes` only ever holds DPs whose value changed (TuyaAccessory._change).
+        function setup(context, state) {
+            const result = register({ ...state }, { dpActive: 1, dpSwing: 102, ...context });
+            const onChange = result.device.on.mock.calls.find(([event]) => event === 'change')[1];
+            result.device.update.mockClear();
+            result.emit = changes => {
+                Object.assign(result.device.state, changes);
+                onChange(changes, { ...result.device.state });
+            };
+            return result;
+        }
+
+        test('turns oscillation on when the device reports a power on', () => {
+            const { device, emit } = setup({ swingOnPowerOn: true }, { '1': false, '102': false });
+            emit({ '1': true });
+            expect(device.update).toHaveBeenCalledWith({ '102': true });
+        });
+
+        test('works when HomeKit already shows the device as on (power on from the Home app)', () => {
+            const { device, service, emit } = setup({ swingOnPowerOn: true }, { '1': false, '102': false });
+            service._mockChar.value = Active.ACTIVE;
+            emit({ '1': true });
+            expect(device.update).toHaveBeenCalledWith({ '102': true });
+        });
+
+        test('turns oscillation back on when the device switches it off right after powering on', () => {
+            const { device, emit } = setup({ swingOnPowerOn: true }, { '1': false, '102': true });
+            emit({ '1': true });
+            expect(device.update).not.toHaveBeenCalled();
+            emit({ '102': false });
+            expect(device.update).toHaveBeenCalledWith({ '102': true });
+        });
+
+        test('leaves oscillation off when it is switched off later', () => {
+            const { device, emit } = setup({ swingOnPowerOn: true }, { '1': false, '102': true });
+            const now = jest.spyOn(Date, 'now').mockReturnValue(1000);
+            emit({ '1': true });
+            now.mockReturnValue(1000 + 6000);
+            emit({ '102': false });
+            now.mockRestore();
+            expect(device.update).not.toHaveBeenCalled();
+        });
+
+        test('leaves oscillation off when HomeKit switches it off right after powering on', () => {
+            const { instance, device, emit } = setup({ swingOnPowerOn: true }, { '1': false, '102': true });
+            emit({ '1': true });
+            instance.setSwingMode(SwingMode.SWING_DISABLED);
+            expect(device.update).toHaveBeenCalledWith({ '102': false });
+            device.update.mockClear();
+            emit({ '102': false });
+            expect(device.update).not.toHaveBeenCalled();
+        });
+
+        test('does nothing without the option', () => {
+            const { device, emit } = setup({}, { '1': false, '102': false });
+            emit({ '1': true });
+            expect(device.update).not.toHaveBeenCalled();
+        });
+
+        test('does nothing when the device is switched off', () => {
+            const { device, emit } = setup({ swingOnPowerOn: true }, { '1': true, '102': false });
+            emit({ '1': false });
+            expect(device.update).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('powerOnModeValue', () => {
+        function setup(context, state) {
+            const result = register({ ...state }, { dpActive: 1, dpRotationSpeed: 5, ...fanHeater, powerOnModeValue: 'auto', ...context });
+            const onChange = result.device.on.mock.calls.find(([event]) => event === 'change')[1];
+            result.device.update.mockClear();
+            result.emit = changes => {
+                Object.assign(result.device.state, changes);
+                onChange(changes, { ...result.device.state });
+            };
+            return result;
+        }
+
+        test('switches to that level when the device is powered on', () => {
+            const { device, emit } = setup({}, { '1': false, '5': 'off' });
+            emit({ '1': true });
+            expect(device.update).toHaveBeenCalledWith({ '5': 'auto' });
+        });
+
+        test('does nothing when the device is already at that level', () => {
+            const { device, emit } = setup({}, { '1': false, '5': 'auto' });
+            emit({ '1': true });
+            expect(device.update).not.toHaveBeenCalled();
+        });
+
+        test('keeps a level reported along with the power on', () => {
+            const { device, emit } = setup({}, { '1': false, '5': 'off' });
+            emit({ '1': true, '5': '1' });
+            expect(device.update).not.toHaveBeenCalled();
+        });
+
+        test('keeps the mode picked in HomeKit to power the device on', () => {
+            const { instance, device, emit } = setup({}, { '1': false, '5': 'off' });
+            instance.setTargetHeaterCoolerState(TargetHeaterCoolerState.HEAT);
+            device.update.mockClear();
+            emit({ '1': true });
+            emit({ '5': '2' });
+            expect(device.update).not.toHaveBeenCalled();
+        });
+
+        test('does nothing without the option', () => {
+            const { device, emit } = setup({ powerOnModeValue: undefined }, { '1': false, '5': 'off' });
+            emit({ '1': true });
+            expect(device.update).not.toHaveBeenCalled();
+        });
+    });
 });

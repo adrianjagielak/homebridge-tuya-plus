@@ -833,6 +833,22 @@
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector'].includes(model.devices[arrayIndices].type);"
               }
             },
+"powerOnModeValue": {
+              "title": "Power-on mode value",
+              "description": "Level the device is set to whenever it is switched on (from HomeKit, the Tuya app or the device itself), e.g. a heat level or the auto value. A mode picked in HomeKit to switch it on, or a level the device reports with the power on, is kept.",
+              "type": "string",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "swingOnPowerOn": {
+              "title": "Oscillate on power on",
+              "description": "Switch oscillation (dpSwing) on whenever the device is switched on, for devices that turn it off at every power on.",
+              "type": "boolean",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector'].includes(model.devices[arrayIndices].type);"
+              }
+            },
             "noTemperatureUnit": {
               "type": "boolean",
               "condition": {
