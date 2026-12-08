@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file. This projec
 
 ## Unreleased
 
+* [*] **AirConditioner: accept numeric mode values.** Some ACs use numbers for their modes (e.g. `"0"` auto, `"1"` cool, `"4"` heat), which `cmdCool`, `cmdHeat` and `cmdAuto` rejected with "doesn't appear to be valid". They now accept any letters and digits, like the Convector's `cmdLow` and `cmdHigh`. Existing configs are unaffected.
 * [+] **WledDimmer: optional `ignoreBrightness` for on/off switches.** Set `"ignoreBrightness": true` together with `syncBrightnessToWled` when the Tuya device is only a power switch (no brightness data point) but HomeKit brightness should still drive WLED. The plugin never reads or writes `dpBrightness`, so it no longer forces that data point to 100% or treats it as a dimmer level. Default remains off, so existing dimmers are unchanged.
 * [+] **Log device state changes.** Every data-point change, whether it came in over the LAN or the cloud, is now logged per device (`Kitchen Light: state changed (lan) → {"1":false}`), plus the initial state at startup. These lines go to `debug` by default; set `"debug": { "logStateChanges": true }` on the platform to see them at `info` without turning on the rest of the debug logging. Off by default, so existing logs are unchanged.
 * [*] **Declare Node.js 26 support.** The `engines.node` range now includes `^26.0.0`, so Homebridge no longer flags the plugin as incompatible on Node 26. The test workflow now runs on Node 20, 22, 24 and 26.
