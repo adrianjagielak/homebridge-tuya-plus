@@ -3,7 +3,7 @@
 const AirConditionerAccessory = require('../lib/AirConditionerAccessory');
 const { makeInstance, HAP } = require('./support/mocks');
 
-const { TargetHeaterCoolerState, CurrentHeaterCoolerState } = HAP.Characteristic;
+const { TargetHeaterCoolerState, CurrentHeaterCoolerState, SwingMode } = HAP.Characteristic;
 
 function makeAC(state = {}, context = {}) {
     const result = makeInstance(AirConditionerAccessory, state, { type: 'AirConditioner', ...context });
@@ -11,6 +11,7 @@ function makeAC(state = {}, context = {}) {
 
     instance.dpActive = '1';
     instance.dpMode = '4';
+    instance.dpSwingMode = instance._getCustomDP(context.dpSwingMode) || '104';
     return result;
 }
 
@@ -69,5 +70,58 @@ describe('AirConditionerAccessory numeric modes', () => {
         const { instance, device } = makeAC({ '1': false, '4': '2' }, numericModes);
         instance.setTargetHeaterCoolerState(TargetHeaterCoolerState[target]);
         expect(device.update).toHaveBeenCalledWith({ '1': true, '4': mode });
+    });
+});
+
+// ---------------------------------------------------------------------------
+// Swing — a boolean DP unless on/off values are configured
+// ---------------------------------------------------------------------------
+describe('AirConditionerAccessory boolean swing', () => {
+    test('reads booleans', () => {
+        const { instance } = makeAC();
+        expect(instance._getSwingMode(true)).toBe(SwingMode.SWING_ENABLED);
+        expect(instance._getSwingMode(false)).toBe(SwingMode.SWING_DISABLED);
+        expect(instance._getSwingMode(undefined)).toBe(SwingMode.SWING_DISABLED);
+    });
+
+    test.each([
+        ['unset', {}],
+        ['empty', { swingOnValue: '', swingOffValue: '' }],
+    ])('writes booleans when the on/off values are %s', (_, context) => {
+        const { instance, device } = makeAC({ '104': null }, context);
+        instance.setSwingMode(SwingMode.SWING_ENABLED);
+        expect(device.update).toHaveBeenLastCalledWith({ '104': true });
+        instance.setSwingMode(SwingMode.SWING_DISABLED);
+        expect(device.update).toHaveBeenLastCalledWith({ '104': false });
+    });
+
+    test('noSwing ignores writes', () => {
+        const { instance, device } = makeAC({ '104': false }, { noSwing: true });
+        instance.setSwingMode(SwingMode.SWING_ENABLED);
+        expect(device.update).not.toHaveBeenCalled();
+    });
+});
+
+describe('AirConditionerAccessory swing on/off values', () => {
+    const enumSwing = { dpSwingMode: 137, swingOnValue: '1', swingOffValue: '0' };
+
+    test('the off value disables swing and any other value enables it', () => {
+        const { instance } = makeAC({}, enumSwing);
+        expect(instance._getSwingMode('0')).toBe(SwingMode.SWING_DISABLED);
+        expect(instance._getSwingMode('1')).toBe(SwingMode.SWING_ENABLED);
+        expect(instance._getSwingMode('2')).toBe(SwingMode.SWING_ENABLED);
+        expect(instance._getSwingMode(undefined)).toBe(SwingMode.SWING_DISABLED);
+    });
+
+    test('setSwingMode writes the configured on value', () => {
+        const { instance, device } = makeAC({ '137': '0' }, enumSwing);
+        instance.setSwingMode(SwingMode.SWING_ENABLED);
+        expect(device.update).toHaveBeenCalledWith({ '137': '1' });
+    });
+
+    test('setSwingMode writes the configured off value', () => {
+        const { instance, device } = makeAC({ '137': '1' }, enumSwing);
+        instance.setSwingMode(SwingMode.SWING_DISABLED);
+        expect(device.update).toHaveBeenCalledWith({ '137': '0' });
     });
 });
