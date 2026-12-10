@@ -135,7 +135,7 @@ These are light bulbs that let you control the brightness and tune the bulb's li
 ### White and Color Light Bulbs
 These are bulbs that can produce white light as well as colors and allow you to control the brightness. They also let you tune the color-temperature of the white light.
 
-There are two kinds of color devices: (1) the most common ones use 14 characters to represent the color (`HEXHSB`), and (2) others use 12 characters for the color (`HSB`). The `colorFunction` defaults to `HEXHSB` but can be overriden in the config block to properly use the second type.
+There are three kinds of color devices: (1) the most common ones use 14 characters to represent the color (`HEXHSB`), (2) others use 12 characters for the color (`HSB`), and (3) newer ones report a JSON object such as `{"h": 342, "s": 1000, "v": 1000}` (`JSON`). The `colorFunction` defaults to `HEXHSB` but can be overriden in the config block to properly use the second type. JSON colors are recognised automatically and, like `HSB`, default the brightness and white scales to 1000.
 
 It is common for `HEXHSB` devices to use white color temperature and brightness values from 0 to 255 (scale of `255`). It is also common for `HSB` devices to use white color temperature and brightness values from 0 to 1000 (scale of `1000`). If a device doesn't follow these common values, `scaleWhiteColor` and `scaleBrightness` can help.
 
@@ -180,7 +180,7 @@ It is common for `HEXHSB` devices to use white color temperature and brightness 
 
     /* Override the color format (default: HEXHSB)
        Only use if your device is not recognized correctly
-       Using HSB defaults the scale of brightness and white color to 1000 */
+       Using HSB or JSON defaults the scale of brightness and white color to 1000 */
     "colorFunction": "HEXHSB",
 
     /* Override the default brightness scale. Default: 255 (1000 in HSB mode) */
@@ -797,7 +797,7 @@ These are blinds or roller shades that natively report their current position an
 ### Outlets with White and Color Lights
 These are plugs with a single outlet that that have controllable white and colored LEDs on them.
 
-There are two kinds of color devices: (1) the most common ones use 14 characters to represent the color (`HEXHSB`), and (2) others use 12 characters for the color (`HSB`). The `colorFunction` defaults to `HEXHSB` but can be overriden in the config block to properly use the second type.
+There are three kinds of color devices: (1) the most common ones use 14 characters to represent the color (`HEXHSB`), (2) others use 12 characters for the color (`HSB`), and (3) newer ones report a JSON object such as `{"h": 342, "s": 1000, "v": 1000}` (`JSON`). The `colorFunction` defaults to `HEXHSB` but can be overriden in the config block to properly use the second type. JSON colors are recognised automatically and, like `HSB`, default the brightness and white scales to 1000.
 
 It is common for `HEXHSB` devices to use white color temperature and brightness values from 0 to 255 (scale of `255`). It is also common for `HSB` devices to use white color temperature and brightness values from 0 to 1000 (scale of `1000`). If a device doesn't follow these common values, `scaleWhiteColor` and `scaleBrightness` can help.
 
@@ -868,7 +868,7 @@ It is common for `HEXHSB` devices to use white color temperature and brightness 
 
     /* Override the color format (default: HEXHSB)
        Only use if your device is not recognized correctly
-       Using HSB defaults the scale of brightness and white color to 1000 */
+       Using HSB or JSON defaults the scale of brightness and white color to 1000 */
     "colorFunction": "HEXHSB",
 
     /* Override the default brightness scale. Default: 255 (1000 in HSB mode) */

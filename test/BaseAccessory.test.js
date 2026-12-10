@@ -154,6 +154,67 @@ describe('convertColorFromTuyaToHomeKit (HSB)', () => {
 });
 
 // ---------------------------------------------------------------------------
+// JSON colour_data ({h, s, v}) — issue #117
+// ---------------------------------------------------------------------------
+describe('JSON colour data', () => {
+    test('reads an already-parsed {h, s, v} object without throwing', () => {
+        const { instance } = make();
+        expect(instance.convertColorFromTuyaToHomeKit({ h: 342, s: 1000, v: 500 })).toEqual({ h: 342, s: 100, b: 50 });
+    });
+
+    test('reads a JSON string even when colorFunction says HEXHSB', () => {
+        const { instance } = make({}, { colorFunction: 'HEXHSB' });
+        expect(instance.convertColorFromTuyaToHomeKit('{"h":120,"s":500,"v":1000}')).toEqual({ h: 120, s: 50, b: 100 });
+    });
+
+    test('hex readers fall back to defaults for non-string values instead of throwing', () => {
+        const { instance } = make();
+        expect(() => instance.convertColorFromTuya_HEXHSB_ToHomeKit({ foo: 1 })).not.toThrow();
+        expect(() => instance.convertColorFromTuya_HSB_ToHomeKit(42)).not.toThrow();
+    });
+
+    test('writes back an object when the device reports an object', () => {
+        const { instance } = make();
+        instance.dpColor = '24';
+        instance.device.state['24'] = { h: 342, s: 1000, v: 1000 };
+        expect(instance.convertColorFromHomeKitToTuya({ h: 200 })).toEqual({ h: 200, s: 1000, v: 1000 });
+    });
+
+    test('writes back a JSON string when the device reports a string', () => {
+        const { instance } = make();
+        instance.dpColor = '24';
+        instance.device.state['24'] = '{"h":10,"s":1000,"v":1000}';
+        expect(JSON.parse(instance.convertColorFromHomeKitToTuya({ s: 50, b: 25 }))).toEqual({ h: 10, s: 500, v: 250 });
+    });
+
+    test('colorFunction JSON forces the JSON format before the device has reported', () => {
+        const { instance } = make({}, { colorFunction: 'json' });
+        instance.dpColor = '24';
+        expect(instance.convertColorFromHomeKitToTuya({ h: 90, s: 100, b: 100 })).toEqual({ h: 90, s: 1000, v: 1000 });
+    });
+
+    test('detects JSON and defaults the brightness/white scales to 1000', () => {
+        const { instance, device } = make();
+        instance._detectColorFunction({ h: 0, s: 0, v: 1000 });
+        expect(instance.colorFunction).toBe('JSON');
+        expect(device.context.scaleBrightness).toBe(1000);
+        expect(device.context.scaleWhiteColor).toBe(1000);
+    });
+
+    test('keeps a configured brightness scale', () => {
+        const { instance, device } = make({}, { scaleBrightness: 255 });
+        instance._detectColorFunction('{"h":0,"s":0,"v":1000}');
+        expect(device.context.scaleBrightness).toBe(255);
+    });
+
+    test('hex strings are still detected by length', () => {
+        const { instance } = make();
+        instance._detectColorFunction('00b403e803e8');
+        expect(instance.colorFunction).toBe('HSB');
+    });
+});
+
+// ---------------------------------------------------------------------------
 // Color temperature → HomeKit color conversion
 // ---------------------------------------------------------------------------
 describe('convertHomeKitColorTemperatureToHomeKitColor', () => {
