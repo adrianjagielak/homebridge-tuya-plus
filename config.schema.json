@@ -389,6 +389,14 @@
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['TWLight', 'RGBTWLight','RGBTWOutlet', 'FanLight'].includes(model.devices[arrayIndices].type);"
               }
             },
+            "dpNightLight": {
+              "title": "Night light DP",
+              "description": "Optional. A second, separately switched light on the same device (e.g. a ceiling light's night light, often DP 54). Shown as an extra light.",
+              "type": "integer",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['TWLight', 'RGBTWLight'].includes(model.devices[arrayIndices].type);"
+              }
+            },
             "minWhiteColor": {
               "type": "integer",
               "placeholder": "140",
