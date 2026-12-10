@@ -650,10 +650,10 @@ external stop, where close is accepted immediately), a close is sent as
 
 #### Controllers with distinct open/closed values
 
-Some controllers report a value for each endpoint plus one value shared by
-both directions of travel — for example `3` = fully open, `4` = moving and
-`5` = fully closed. Set these device options (they are **values on the state
-DP**, not DP identifiers):
+Some controllers report a value for each endpoint, plus either one value
+shared by both directions of travel or a separate value per direction. Set
+these device options (they are **values on the state DP**, not DP
+identifiers). For a shared moving value, e.g. `3` open / `4` moving / `5` closed:
 
 ```json
 "stateOpen": 3,
@@ -661,13 +661,27 @@ DP**, not DP identifiers):
 "stateClosed": 5
 ```
 
-Setting any one of them switches the device to this model; omitted ones
-default to `3`/`4`/`5`. The three values must differ (an invalid value falls
-back to its default, and duplicates fall back to the 11/12/13 model, each with
-a warning in the log). Leave all three unset to keep the behavior above.
+For a value per direction, e.g. `2` opening / `3` open / `4` closing / `5` closed:
+
+```json
+"stateOpen": 3,
+"stateOpening": 2,
+"stateClosing": 4,
+"stateClosed": 5
+```
+
+Setting any one of them switches the device to this model. `stateOpen` and
+`stateClosed` default to `3`/`5`; `stateMoving` defaults to `4` unless
+`stateOpening` or `stateClosing` is set. All values must differ (an invalid
+value falls back to its default, and duplicates fall back to the 11/12/13
+model, each with a warning in the log). Values not listed — such as a brief
+`11` some controllers report as a close starts — are ignored. Leave them all
+unset to keep the behavior above. To find your controller's values, turn on
+`debug.logStateChanges`, then open and close the gate and watch the state DP.
 
 HomeKit then shows native **Open**, **Closed**, **Opening** and **Closing**
-states. The moving value says nothing about direction, so the plugin infers it:
+states. Per-direction values are used as reported. A shared moving value says
+nothing about direction, so the plugin infers it:
 
 | Before | Reported | HomeKit |
 |---|---|---|
@@ -687,7 +701,8 @@ next endpoint is reported.
 A fully open gate is closed directly, a moving gate gets
 **stop → wait `stopBeforeCloseMs` → close**, and a fully closed gate needs no
 command. After a partial open's stop is delivered, HomeKit shows **Stopped**
-(the controller has no stopped value and keeps reporting moving). That state is
+(no stopped value has been confirmed on these controllers, so the travel value
+stays as it was). That state is
 remembered across restarts and cleared by the next command or endpoint. From
 there the partial switch OFF or Force Close closes the gate, and Force Open
 resumes opening (the main toggle's target is still Open, so it would only close).

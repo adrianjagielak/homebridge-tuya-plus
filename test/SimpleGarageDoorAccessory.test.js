@@ -824,14 +824,14 @@ describe('SimpleGarageDoorAccessory — mapped state configuration', () => {
 
     test('Configuring one value opts in with defaults for omitted values', () => {
         const { instance } = makeMappedGarage(3, { stateOpen: undefined, stateClosed: '' });
-        expect(instance.stateMapping).toEqual({ stateOpen: 3, stateMoving: 4, stateClosed: 5 });
+        expect(instance.stateMapping).toEqual({ stateOpen: 3, stateMoving: 4, stateClosed: 5, stateOpening: null, stateClosing: null });
         expect(instance.currentDoorState).toBe(CDS.OPEN);
     });
 
     test.each([{ stateOpen: 'bad' }, { stateClosed: false }, { stateMoving: 4.5 }])(
         'An invalid value %j warns and falls back to its default', context => {
             const { instance, platform } = makeMappedGarage(5, context);
-            expect(instance.stateMapping).toEqual({ stateOpen: 3, stateMoving: 4, stateClosed: 5 });
+            expect(instance.stateMapping).toEqual({ stateOpen: 3, stateMoving: 4, stateClosed: 5, stateOpening: null, stateClosing: null });
             expect(platform.log.warn).toHaveBeenCalledTimes(1);
             expect(instance.currentDoorState).toBe(CDS.CLOSED);
         });
@@ -1316,5 +1316,101 @@ describe('SimpleGarageDoorAccessory — optional limit switches', () => {
         expect(instance.currentDoorState).toBe(CDS.OPEN);
         reportDps({ '106': false, '107': true });
         expect(instance.currentDoorState).toBe(CDS.OPEN);
+    });
+});
+
+describe('SimpleGarageDoorAccessory — per-direction travel values', () => {
+    // As captured from a real controller: 2 opening, 3 open, 4 closing, 5 closed.
+    const directional = { stateOpen: 3, stateOpening: 2, stateClosing: 4, stateClosed: 5, stateMoving: undefined };
+    const closedState = { '105': 5, '106': true, '107': false, '109': false, '110': false, '111': true, '112': -58 };
+
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    test('A per-direction value turns off the default shared moving value', () => {
+        const { instance, platform } = makeMappedGarage(5, directional);
+        expect(instance.stateMapping).toEqual({ stateOpen: 3, stateMoving: null, stateClosed: 5, stateOpening: 2, stateClosing: 4 });
+        expect(platform.log.warn).not.toHaveBeenCalled();
+    });
+
+    test('Clashing with an explicit shared moving value falls back to 11/12/13', () => {
+        const { instance, platform } = makeMappedGarage(5, { ...directional, stateMoving: 4 });
+        expect(instance.stateMapping).toBeNull();
+        expect(platform.log.warn).toHaveBeenCalledTimes(1);
+    });
+
+    test.each([[undefined], [{}]])('Replays a captured open/close cycle (limit switches %p)', extra => {
+        const limits = extra ? { dpLimitClosed: 106, dpLimitOpen: 107 } : {};
+        const { instance, device, reportDps, accessory } = makeMappedGarage({ ...closedState }, { ...directional, ...limits });
+        expect(instance.currentDoorState).toBe(CDS.CLOSED);
+
+        reportDps({ '105': 2, '106': false, '110': true, '112': -59, return_state: 2, l_close: false, fast_op: true });
+        expect(instance.currentDoorState).toBe(CDS.OPENING);
+        expect(accessory.context.cachedTargetDoorState).toBe(TDS.OPEN);
+
+        reportDps({ '105': 3, '107': true, '110': false, return_state: 3, l_open: true, fast_op: false });
+        expect(instance.currentDoorState).toBe(CDS.OPEN);
+
+        // A one-second 11 precedes closing; it isn't a known value and is ignored.
+        reportDps({ '105': 11, return_state: 11 });
+        expect(instance.currentDoorState).toBe(CDS.OPEN);
+
+        reportDps({ '105': 4, '107': false, return_state: 4, l_open: false });
+        expect(instance.currentDoorState).toBe(CDS.CLOSING);
+        expect(accessory.context.cachedTargetDoorState).toBe(TDS.CLOSED);
+
+        reportDps({ '105': 5, '106': true, return_state: 5, l_close: true });
+        expect(instance.currentDoorState).toBe(CDS.CLOSED);
+        expect(device.update).not.toHaveBeenCalled();
+    });
+
+    test('The reported direction wins over the endpoint left and the last command', () => {
+        const { instance, report } = makeMappedGarage(3, directional);
+        instance.setTargetDoorState(TDS.CLOSED);
+        report(2);
+        expect(instance.currentDoorState).toBe(CDS.OPENING);
+        expect(instance._committedTarget).toBe(TDS.OPEN);
+    });
+
+    test('HomeKit open from closed shows OPENING once the controller reports it', () => {
+        const { instance, device, report } = makeMappedGarage(5, directional);
+        instance.setTargetDoorState(TDS.OPEN);
+        expect(device.update).toHaveBeenCalledWith({ '101': true });
+        report(2);
+        expect(instance.currentDoorState).toBe(CDS.OPENING);
+        instance.setTargetDoorState(TDS.OPEN);
+        expect(device.update).toHaveBeenCalledTimes(1);
+    });
+
+    test('Closing while opening uses stop-before-close and shows CLOSING', () => {
+        const { instance, device, report } = makeMappedGarage(5, directional);
+        report(2);
+        instance.setTargetDoorState(TDS.CLOSED);
+        expect(instance.currentDoorState).toBe(CDS.CLOSING);
+        jest.advanceTimersByTime(1500);
+        expect(device.update.mock.calls).toEqual([[{ '103': true }], [{ '102': true }]]);
+        report(4);
+        expect(instance.currentDoorState).toBe(CDS.CLOSING);
+    });
+
+    test('Partial open arms on the opening value and a fresh travel value ends the part-way stop', async () => {
+        const { instance, device, report, accessory } = makeMappedGarage(5, directional);
+        instance._handlePartialOpen();
+        report(2);
+        jest.advanceTimersByTime(2000);
+        await flushPromises();
+        expect(device.update.mock.calls).toEqual([[{ '101': true }], [{ '103': true }]]);
+        expect(instance.currentDoorState).toBe(CDS.STOPPED);
+        jest.advanceTimersByTime(600);
+        await flushPromises();
+        // A remote then closes it from part-way.
+        report(4);
+        expect(instance.currentDoorState).toBe(CDS.CLOSING);
+        expect(accessory.context.garageStoppedPartWay).toBe(false);
+    });
+
+    test('A part-way stop survives a restart while the last travel value is still reported', () => {
+        const { instance } = makeMappedGarage(2, directional, TDS.OPEN, { garageStoppedPartWay: true });
+        expect(instance.currentDoorState).toBe(CDS.STOPPED);
     });
 });

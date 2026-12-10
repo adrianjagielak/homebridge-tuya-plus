@@ -1068,7 +1068,7 @@
             "stateOpen": {
               "type": "integer",
               "placeholder": "3",
-              "description": "Optional. Value the state DP reports when the gate is fully open. Setting any of stateOpen/stateMoving/stateClosed switches this device to the distinct-endpoint model (omitted ones default to 3 open, 4 moving, 5 closed) with native Opening/Closing states. Leave all three empty to keep the 11/12/13 and word behavior.",
+              "description": "Optional. Value the state DP reports when the gate is fully open. Setting any of stateOpen/stateClosed/stateMoving/stateOpening/stateClosing switches this device to the distinct-endpoint model with native Opening/Closing states (stateOpen/stateClosed default to 3/5; stateMoving defaults to 4 unless stateOpening or stateClosing is set). Leave them all empty to keep the 11/12/13 and word behavior.",
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['SimpleGarageDoor'].includes(model.devices[arrayIndices].type);"
               }
@@ -1076,7 +1076,7 @@
             "stateMoving": {
               "type": "integer",
               "placeholder": "4",
-              "description": "Optional. Value the state DP reports while the gate is moving in either direction. The direction is inferred from the endpoint it left or the last command sent from HomeKit. Setting any of stateOpen/stateMoving/stateClosed switches this device to the distinct-endpoint model (omitted ones default to 3 open, 4 moving, 5 closed) with native Opening/Closing states. Leave all three empty to keep the 11/12/13 and word behavior.",
+              "description": "Optional. Value the state DP reports while the gate is moving in either direction, for controllers that share one value. The direction is inferred from the endpoint it left or the last command sent from HomeKit. If your controller reports separate values per direction, set stateOpening/stateClosing instead. Setting any of stateOpen/stateClosed/stateMoving/stateOpening/stateClosing switches this device to the distinct-endpoint model with native Opening/Closing states (stateOpen/stateClosed default to 3/5; stateMoving defaults to 4 unless stateOpening or stateClosing is set). Leave them all empty to keep the 11/12/13 and word behavior.",
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['SimpleGarageDoor'].includes(model.devices[arrayIndices].type);"
               }
@@ -1084,7 +1084,23 @@
             "stateClosed": {
               "type": "integer",
               "placeholder": "5",
-              "description": "Optional. Value the state DP reports when the gate is fully closed. Setting any of stateOpen/stateMoving/stateClosed switches this device to the distinct-endpoint model (omitted ones default to 3 open, 4 moving, 5 closed) with native Opening/Closing states. Leave all three empty to keep the 11/12/13 and word behavior.",
+              "description": "Optional. Value the state DP reports when the gate is fully closed. Setting any of stateOpen/stateClosed/stateMoving/stateOpening/stateClosing switches this device to the distinct-endpoint model with native Opening/Closing states (stateOpen/stateClosed default to 3/5; stateMoving defaults to 4 unless stateOpening or stateClosing is set). Leave them all empty to keep the 11/12/13 and word behavior.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['SimpleGarageDoor'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "stateOpening": {
+              "type": "integer",
+              "placeholder": "2",
+              "description": "Optional. Value the state DP reports while the gate is opening, for controllers with a separate value per direction. Setting any of stateOpen/stateClosed/stateMoving/stateOpening/stateClosing switches this device to the distinct-endpoint model with native Opening/Closing states (stateOpen/stateClosed default to 3/5; stateMoving defaults to 4 unless stateOpening or stateClosing is set). Leave them all empty to keep the 11/12/13 and word behavior.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['SimpleGarageDoor'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "stateClosing": {
+              "type": "integer",
+              "placeholder": "4",
+              "description": "Optional. Value the state DP reports while the gate is closing, for controllers with a separate value per direction. Setting any of stateOpen/stateClosed/stateMoving/stateOpening/stateClosing switches this device to the distinct-endpoint model with native Opening/Closing states (stateOpen/stateClosed default to 3/5; stateMoving defaults to 4 unless stateOpening or stateClosing is set). Leave them all empty to keep the 11/12/13 and word behavior.",
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['SimpleGarageDoor'].includes(model.devices[arrayIndices].type);"
               }
