@@ -962,6 +962,8 @@ Every option below is optional — the defaults match a common 3-speed fan. The 
 }
 ```
 
+Standing and tower fans (Tuya category `fs`) commonly use DP `2` as a mode enum (e.g. `"0"` normal / `"1"` nature / `"2"` sleep) rather than a direction. The `Fan` type's default `dpFanDirection` is `2`, so writing forward/reverse into it can make the fan reject commands, including "turn off". Set `"noDirection": true` for those fans. Their oscillation DP is often an enum too (e.g. `"0"`/`"1"`), so set `swingOnValue`/`swingOffValue` as well.
+
 ### Smart Fan with Light
 These are accessories that combine fan and lighting control in one device. Supported features include on/off switching, speed control, direction control (forward/reverse), as well as light power, brightness, and color temperature controls. There are multiple kinds of devices with different speed and light control capabilities.
 
