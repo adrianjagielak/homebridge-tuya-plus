@@ -333,6 +333,13 @@ Additional parameters can be found in the sample below.
     /* This device has no oscillation (swinging) function */
     "noSwing": true,
 
+    /* For ACs whose swing DP is an enum rather than a boolean (e.g. "0" / "1"):
+       the value to send when swing is switched on, and the value that means
+       "not swinging". Any other value is shown as swinging. Set both or neither.
+       Default: true / false */
+    "swingOnValue": "1",
+    "swingOffValue": "0",
+
     /* Minimum temperature supported, in Celsius (°C). Default: 10 */
     "minTemperature": 15,
 

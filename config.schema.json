@@ -637,6 +637,15 @@
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner'].includes(model.devices[arrayIndices].type);"
               }
             },
+            "dpSwingMode": {
+              "title": "Swing/oscillation DP",
+              "description": "Data point of the AC's swing control. Leave empty for the default, 104.",
+              "type": "integer",
+              "placeholder": "104",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner'].includes(model.devices[arrayIndices].type);"
+              }
+            },
             "minTemperature": {
               "type": "integer",
               "placeholder": "15",
@@ -718,18 +727,18 @@
             },
             "swingOnValue": {
               "title": "Swing/oscillation on value",
-              "description": "Value to send to the swing DP to start oscillating, for fans whose oscillation DP is an enum of angles (e.g. 120). Set together with the swing off value. Leave empty for a boolean DP.",
+              "description": "Value to send to the swing DP to start oscillating, for devices whose swing DP is an enum (e.g. 1, or an angle like 120). Set together with the swing off value. Leave empty for a boolean DP.",
               "type": "string",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Fan'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Fan', 'AirConditioner'].includes(model.devices[arrayIndices].type);"
               }
             },
             "swingOffValue": {
               "title": "Swing/oscillation off value",
-              "description": "Value of the swing DP that means not oscillating (e.g. OFF). Any other value is shown as oscillating. Set together with the swing on value. Leave empty for a boolean DP.",
+              "description": "Value of the swing DP that means not oscillating (e.g. 0 or OFF). Any other value is shown as oscillating. Set together with the swing on value. Leave empty for a boolean DP.",
               "type": "string",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Fan'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Fan', 'AirConditioner'].includes(model.devices[arrayIndices].type);"
               }
             },
             "dpSwingVertical": {
