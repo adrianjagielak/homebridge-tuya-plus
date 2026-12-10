@@ -538,12 +538,12 @@
             },
             "fanSpeedValues": {
               "type": "array",
-              "description": "Ordered string values used by the device for each fan speed (low → high), e.g. [\"low\", \"middle\", \"high\"]. Overrides fanSpeedSteps (or minSpeed/maxSpeed on a Dehumidifier).",
+              "description": "Ordered string values used by the device for each fan speed (low → high), e.g. [\"low\", \"middle\", \"high\"]. Air conditioners: overrides fanSpeedSteps. Dehumidifiers: overrides minSpeed/maxSpeed. Heat convectors: the heat levels of the rotation-speed DP, spread evenly over the speed slider (replaces cmdLow/cmdHigh).",
               "items": {
                 "type": "string"
               },
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner', 'Dehumidifier'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner', 'Convector', 'Dehumidifier'].includes(model.devices[arrayIndices].type);"
               }
             },
             "noChildLock": {
@@ -710,10 +710,10 @@
             },
             "dpSwing": {
               "title": "Swing/oscillation DP",
-              "description": "Data point of the fan's oscillation switch (a boolean DP). When set, a Swing (oscillation) control is shown in the Home app. Leave empty if the fan has no oscillation.",
+              "description": "Data point of the oscillation switch (a boolean DP). When set, a Swing (oscillation) control is shown in the Home app. Leave empty if the device has no oscillation.",
               "type": "integer",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Fan'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Fan', 'Convector'].includes(model.devices[arrayIndices].type);"
               }
             },
             "swingOnValue": {
@@ -888,6 +888,46 @@
             "cmdHigh": {
               "type": "string",
               "placeholder": "High",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "coolModeValue": {
+              "title": "Cool mode value",
+              "description": "Value of the rotation-speed DP that HomeKit's Cool mode selects, e.g. a fan-only setting (\"off\"). Leave empty if the heater has none.",
+              "type": "string",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "autoModeValue": {
+              "title": "Auto mode value",
+              "description": "Value of the rotation-speed DP that HomeKit's Auto mode selects, e.g. a thermostat-driven setting (\"auto\"). Leave empty if the heater has none.",
+              "type": "string",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "heatModeValue": {
+              "title": "Heat mode value",
+              "description": "Heat level set when switching to HomeKit's Heat mode from Cool or Auto. Defaults to the highest heat level.",
+              "type": "string",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+"powerOnModeValue": {
+              "title": "Power-on mode value",
+              "description": "Level the device is set to whenever it is switched on (from HomeKit, the Tuya app or the device itself), e.g. a heat level or the auto value. A mode picked in HomeKit to switch it on, or a level the device reports with the power on, is kept.",
+              "type": "string",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "swingOnPowerOn": {
+              "title": "Oscillate on power on",
+              "description": "Switch oscillation (dpSwing) on whenever the device is switched on, for devices that turn it off at every power on.",
+              "type": "boolean",
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector'].includes(model.devices[arrayIndices].type);"
               }

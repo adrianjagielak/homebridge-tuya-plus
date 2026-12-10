@@ -427,6 +427,44 @@ If your signature doesn't have a variation of _low_ or _high_, `SimpleHeater` wo
 }
 ```
 
+#### Fan heaters: more levels, Cool / Auto modes and oscillation
+Some wall-mounted fan heaters put more than _low_ and _high_ on the same data point, e.g. an enum of `"1"` (1000 W), `"2"` (2000 W), `"auto"` (the heater picks the power from its thermostat) and `"off"` (fan only). These optional parameters expose all of them; leave them out and the convector behaves exactly as described above.
+
+* `fanSpeedValues`: the heat levels on `dpRotationSpeed`, low to high. They are spread evenly over the speed slider (with two levels: up to 50% is the first, above 50% the second) and replace `cmdLow`/`cmdHigh`. The slider snaps to the level's position, and reads 0 while the device runs a level that isn't listed (its Cool or Auto mode).
+* `coolModeValue`: the `dpRotationSpeed` value that HomeKit's **Cool** mode selects, typically a fan-only setting.
+* `autoModeValue`: the `dpRotationSpeed` value that HomeKit's **Auto** mode selects, typically a thermostat-driven setting.
+* `heatModeValue`: the heat level set when switching to **Heat** from Cool or Auto. Default: the last `fanSpeedValues` entry (or `cmdHigh`).
+* `dpSwing`: a boolean oscillation data point, shown as the Home app's **Oscillate** switch.
+* `powerOnModeValue`: the `dpRotationSpeed` value set whenever the device is switched on, whatever switched it on (HomeKit, the Tuya app or the device's own button), e.g. a heat level so the heater never starts in fan-only mode. A mode picked in HomeKit to switch it on, or a level the device reports together with the power on, is kept.
+* `swingOnPowerOn`: `true` switches oscillation (`dpSwing`) back on whenever the device is switched on, for heaters that turn it off at every power on. Switching it off in HomeKit afterwards still works.
+
+With `coolModeValue` or `autoModeValue` set, the Home app's mode picker offers them next to Heat. The Home app needs a cooling threshold to draw those modes, so the accessory also exposes one; heaters have a single setpoint, so that threshold is display-only and never sent to the device (in Auto, only the lower handle, the heating threshold, is the real setpoint).
+
+```json5
+{
+    "name": "Bathroom Heater",
+    "type": "Convector",
+    "manufacturer": "Axelair",
+    "model": "Sirocco RSPL2000",
+    "id": "032000123456789abcde",
+    "key": "0123456789abcdef",
+    "dpActive": 1,
+    "dpDesiredTemperature": 2,
+    "dpCurrentTemperature": 3,
+    "dpRotationSpeed": 5,
+    "fanSpeedValues": ["1", "2"],
+    "coolModeValue": "off",
+    "autoModeValue": "auto",
+    "dpSwing": 102,
+    "powerOnModeValue": "2",
+    "swingOnPowerOn": true,
+    "noChildLock": true,
+    "noTemperatureUnit": true,
+    "minTemperature": 10,
+    "maxTemperature": 49
+}
+```
+
 ### Simple Dimmers / WLED Dimmers
 These are switches that allow turning on and off, and dimming. Three distinct types are available:
 
