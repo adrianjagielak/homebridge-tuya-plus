@@ -188,6 +188,10 @@
                   "enum": ["AirPurifier"]
                 },
                 {
+                  "title": "Dehumidifier",
+                  "enum": ["Dehumidifier"]
+                },
+                {
                   "title": "Presence Sensor (ZY-M100)",
                   "enum": ["OccupancySensor"]
                 },
@@ -534,18 +538,97 @@
             },
             "fanSpeedValues": {
               "type": "array",
-              "description": "Ordered string values used by the device for each fan speed (low → high), e.g. [\"low\", \"middle\", \"high\"]. Overrides fanSpeedSteps.",
+              "description": "Ordered string values used by the device for each fan speed (low → high), e.g. [\"low\", \"middle\", \"high\"]. Air conditioners: overrides fanSpeedSteps. Dehumidifiers: overrides minSpeed/maxSpeed. Heat convectors: the heat levels of the rotation-speed DP, spread evenly over the speed slider (replaces cmdLow/cmdHigh).",
               "items": {
                 "type": "string"
               },
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner', 'Convector', 'Dehumidifier'].includes(model.devices[arrayIndices].type);"
               }
             },
             "noChildLock": {
               "type": "boolean",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner', 'Convector'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner', 'Convector', 'Dehumidifier'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "minHumidity": {
+              "type": "integer",
+              "title": "Minimum target humidity (%)",
+              "placeholder": "40",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "maxHumidity": {
+              "type": "integer",
+              "title": "Maximum target humidity (%)",
+              "placeholder": "80",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "humiditySteps": {
+              "type": "integer",
+              "title": "Target humidity step (%)",
+              "placeholder": "5",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "noSpeed": {
+              "type": "boolean",
+              "title": "No fan-speed control",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "minSpeed": {
+              "type": "integer",
+              "title": "Lowest fan speed value",
+              "placeholder": "1",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "speedSteps": {
+              "type": "integer",
+              "title": "Fan speed step",
+              "placeholder": "1",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "dpHumidity": {
+              "type": "integer",
+              "title": "Target Humidity DP",
+              "placeholder": "4",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "dpCurrentHumidity": {
+              "type": "integer",
+              "title": "Current Humidity DP",
+              "placeholder": "104",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "dpFanSpeed": {
+              "type": "integer",
+              "title": "Fan Speed DP",
+              "placeholder": "6",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "dpTankState": {
+              "type": "integer",
+              "title": "Water Tank DP",
+              "placeholder": "11",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type);"
               }
             },
             "noSwing": {
@@ -588,7 +671,7 @@
               "type": "integer",
               "placeholder": "7",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector', 'SimpleHeater', 'Fan', 'FanLight'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector', 'SimpleHeater', 'Fan', 'FanLight', 'Dehumidifier'].includes(model.devices[arrayIndices].type);"
               }
             },
             "dpDesiredTemperature": {
@@ -603,7 +686,7 @@
               "title": "Current Temperature DP",
               "placeholder": "3",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector', 'SimpleHeater', 'Fan', 'FanLight'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector', 'SimpleHeater', 'Fan', 'FanLight', 'Dehumidifier'].includes(model.devices[arrayIndices].type);"
               }
             },
             "dpLightOn": {
@@ -636,10 +719,10 @@
             },
             "dpSwing": {
               "title": "Swing/oscillation DP",
-              "description": "Data point of the fan's oscillation switch (a boolean DP). When set, a Swing (oscillation) control is shown in the Home app. Leave empty if the fan has no oscillation.",
+              "description": "Data point of the oscillation switch (a boolean DP). When set, a Swing (oscillation) control is shown in the Home app. Leave empty if the device has no oscillation.",
               "type": "integer",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Fan'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Fan', 'Convector'].includes(model.devices[arrayIndices].type);"
               }
             },
             "swingOnValue": {
@@ -703,7 +786,7 @@
               "type": "integer",
               "placeholder": "3",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Fan', 'FanLight'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Fan', 'FanLight', 'Dehumidifier'].includes(model.devices[arrayIndices].type);"
               }
             },
             "fanDefaultSpeed": {
@@ -794,7 +877,7 @@
               "type": "integer",
               "placeholder": "6",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector', 'Dehumidifier'].includes(model.devices[arrayIndices].type);"
               }
             },
             "dpTemperatureDisplayUnits": {
@@ -814,6 +897,46 @@
             "cmdHigh": {
               "type": "string",
               "placeholder": "High",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "coolModeValue": {
+              "title": "Cool mode value",
+              "description": "Value of the rotation-speed DP that HomeKit's Cool mode selects, e.g. a fan-only setting (\"off\"). Leave empty if the heater has none.",
+              "type": "string",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "autoModeValue": {
+              "title": "Auto mode value",
+              "description": "Value of the rotation-speed DP that HomeKit's Auto mode selects, e.g. a thermostat-driven setting (\"auto\"). Leave empty if the heater has none.",
+              "type": "string",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "heatModeValue": {
+              "title": "Heat mode value",
+              "description": "Heat level set when switching to HomeKit's Heat mode from Cool or Auto. Defaults to the highest heat level.",
+              "type": "string",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+"powerOnModeValue": {
+              "title": "Power-on mode value",
+              "description": "Level the device is set to whenever it is switched on (from HomeKit, the Tuya app or the device itself), e.g. a heat level or the auto value. A mode picked in HomeKit to switch it on, or a level the device reports with the power on, is kept.",
+              "type": "string",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "swingOnPowerOn": {
+              "title": "Oscillate on power on",
+              "description": "Switch oscillation (dpSwing) on whenever the device is switched on, for devices that turn it off at every power on.",
+              "type": "boolean",
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector'].includes(model.devices[arrayIndices].type);"
               }
