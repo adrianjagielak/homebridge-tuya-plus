@@ -191,3 +191,33 @@ describe('RGBTWLightAccessory._setHueSaturation', () => {
         expect(Number.isFinite(lastValue)).toBe(true);
     });
 });
+
+// ---------------------------------------------------------------------------
+// JSON colour_data (issue #117)
+// ---------------------------------------------------------------------------
+describe('RGBTWLightAccessory with JSON colour data', () => {
+    const dps = { '20': true, '21': 'colour', '22': 1000, '23': 0, '24': { h: 342, s: 1000, v: 1000 } };
+    const context = { colorFunction: undefined, dpPower: 20, dpMode: 21, dpBrightness: 22, dpColorTemperature: 23, dpColor: 24 };
+
+    test('registers characteristics without crashing', () => {
+        const { instance } = makeInstance(RGBTWLightAccessory, dps, context);
+        expect(() => instance._registerCharacteristics(dps)).not.toThrow();
+        expect(instance.colorFunction).toBe('JSON');
+    });
+
+    test('reads hue and writes colour as an object', async () => {
+        jest.useFakeTimers();
+        try {
+            const { instance, device } = makeInstance(RGBTWLightAccessory, dps, context);
+            instance._registerCharacteristics(dps);
+            expect(instance.getHue()).toBe(342);
+
+            const pending = instance.setHue(120);
+            jest.advanceTimersByTime(500);
+            await pending;
+            expect(device.update.mock.calls[0][0]['24']).toEqual({ h: 120, s: 1000, v: 1000 });
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+});
