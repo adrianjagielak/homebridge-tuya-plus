@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 
-const Proxy = require('http-mitm-proxy');
+// http-mitm-proxy 1.x exports the class by name; calling the old default
+// export as a factory crashed with "Proxy is not a function".
+const {Proxy} = require('http-mitm-proxy');
 const EventEmitter = require('events');
 const program = require('commander');
 const QRCode = require('qrcode');
@@ -26,7 +28,7 @@ Object.keys(ifaces).forEach(name => {
     });
 });
 
-const proxy = Proxy();
+const proxy = new Proxy();
 const emitter = new EventEmitter();
 
 program
