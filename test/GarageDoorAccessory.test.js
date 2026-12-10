@@ -22,6 +22,10 @@ function makeGarage(manufacturer = 'Generic', flipState = false) {
     instance.currentStopped = CDS.STOPPED;
     instance.targetOpen     = flipState ? TDS.CLOSED   : TDS.OPEN;
     instance.targetClosed   = flipState ? TDS.OPEN     : TDS.CLOSED;
+    instance.valOpen = true;
+    instance.valClosed = false;
+    instance.actionOpen = true;
+    instance.actionClosed = false;
 
     return { instance, device };
 }
@@ -172,5 +176,98 @@ describe('GarageDoorAccessory with flipState', () => {
         const { instance } = makeGarage('Generic', true);
         expect(instance.targetOpen).toBe(TDS.CLOSED);
         expect(instance.targetClosed).toBe(TDS.OPEN);
+    });
+});
+
+// ---------------------------------------------------------------------------
+// _registerCharacteristics — configuration
+// ---------------------------------------------------------------------------
+function registerGarage(state, context) {
+    const result = makeInstance(GarageDoorAccessory, state, context);
+    result.instance._registerCharacteristics(state);
+    return result;
+}
+
+describe('GarageDoorAccessory configuration', () => {
+    test('registers without a manufacturer instead of crashing', () => {
+        const { instance } = makeInstance(GarageDoorAccessory, { '1': false, '2': false }, { manufacturer: undefined });
+        expect(() => instance._registerCharacteristics({ '1': false, '2': false })).not.toThrow();
+        expect(instance.manufacturer).toBe('');
+    });
+
+    test('accepts dpOpenClose as the status data point', () => {
+        const { instance } = registerGarage({ '1': false, '3': false }, { dpOpenClose: 3 });
+        expect(instance.dpStatus).toBe('3');
+    });
+
+    test('dpStatus wins over dpOpenClose', () => {
+        const { instance } = registerGarage({ '1': false, '3': false }, { dpStatus: 4, dpOpenClose: 3 });
+        expect(instance.dpStatus).toBe('4');
+    });
+
+    test('maps custom numeric status values', () => {
+        const { instance } = registerGarage({ '1': 0, '3': 0 }, { dpStatus: 3, statusOpen: 1, statusClosed: 0 });
+        expect(instance._getCurrentDoorState(1)).toBe(CDS.OPEN);
+        expect(instance._getCurrentDoorState(0)).toBe(CDS.CLOSED);
+        expect(instance._getTargetDoorState(1)).toBe(TDS.OPEN);
+    });
+
+    test('reads status and action values typed as strings in the Homebridge UI', () => {
+        const { instance } = registerGarage({ '1': false, '2': 'off' }, { statusOpen: 'on', statusClosed: 'off', openActionValue: 'true', closedActionValue: '0' });
+        expect(instance._getCurrentDoorState('on')).toBe(CDS.OPEN);
+        expect(instance._getCurrentDoorState('off')).toBe(CDS.CLOSED);
+        expect(instance.actionOpen).toBe(true);
+        expect(instance.actionClosed).toBe(0);
+    });
+
+    test('keeps the true/false defaults when nothing is configured', () => {
+        const { instance } = registerGarage({ '1': false, '2': false }, {});
+        expect(instance._getCurrentDoorState(true)).toBe(CDS.OPEN);
+        expect(instance._getCurrentDoorState(false)).toBe(CDS.CLOSED);
+    });
+});
+
+// ---------------------------------------------------------------------------
+// setTargetDoorState — custom action values and re-sending
+// ---------------------------------------------------------------------------
+describe('GarageDoorAccessory.setTargetDoorState — custom action values', () => {
+    test('sends the configured numeric action value', () => {
+        const { instance, device } = registerGarage({ '1': 0, '3': 0 }, { dpStatus: 3, statusOpen: 1, statusClosed: 0, openActionValue: 1, closedActionValue: 0 });
+        instance.setTargetDoorState(TDS.OPEN);
+        expect(device.update).toHaveBeenCalledWith({ '1': 1 });
+    });
+
+    test('coerces a numeric action value when the action DP is a boolean', () => {
+        const { instance, device } = registerGarage({ '1': false, '3': 0 }, { dpStatus: 3, statusOpen: 1, statusClosed: 0, openActionValue: 1, closedActionValue: 0 });
+        instance.setTargetDoorState(TDS.OPEN);
+        expect(device.update).toHaveBeenCalledWith({ '1': true });
+    });
+});
+
+describe('GarageDoorAccessory.setTargetDoorState — re-sending (upstream #452)', () => {
+    test('sends open even when the action DP already holds the open value', () => {
+        // Door closed by the remote; the relay DP still reads true from the last open.
+        const { instance, device } = registerGarage({ '1': true, '3': false }, { dpStatus: 3 });
+        instance.setTargetDoorState(TDS.OPEN);
+        expect(device.update).toHaveBeenCalledWith({ '1': true });
+    });
+
+    test('a pulse relay gets the same value for open and close', () => {
+        const { instance, device } = registerGarage({ '1': true, '3': true }, { dpStatus: 3, openActionValue: true, closedActionValue: true });
+        instance.setTargetDoorState(TDS.CLOSED);
+        expect(device.update).toHaveBeenCalledWith({ '1': true });
+    });
+
+    test('does not re-send when the door is already in the requested state', () => {
+        const { instance, device } = registerGarage({ '1': true, '3': true }, { dpStatus: 3, openActionValue: true, closedActionValue: true });
+        instance.setTargetDoorState(TDS.OPEN);
+        expect(device.update).not.toHaveBeenCalled();
+    });
+
+    test('rejects (No Response) when the device is not connected', async () => {
+        const { instance, device } = registerGarage({ '1': true, '3': false }, { dpStatus: 3 });
+        device.connected = false;
+        await expect(instance.setTargetDoorState(TDS.OPEN)).rejects.toThrow();
+        expect(device.update).not.toHaveBeenCalled();
     });
 });

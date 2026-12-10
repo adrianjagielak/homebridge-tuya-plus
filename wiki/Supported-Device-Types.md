@@ -605,9 +605,22 @@ The default data-points depend on the `manufacturer` you set: `dpAction`/`dpStat
 
     /* If the app reports open when the door is closed,
        and reports closed when it is open */
-    "flipState": true
+    "flipState": true,
+
+    /* Generic doors only: the values the status DP reports for open and
+       closed, if they aren't true/false (e.g. 1/0). Default: true / false */
+    "statusOpen": true,
+    "statusClosed": false,
+
+    /* Generic doors only: the values written to the action DP to open and
+       close. A pulse relay that toggles the door (usually `switch_1` with a
+       separate `doorcontact_state` sensor) takes true for both. Default: true / false */
+    "openActionValue": true,
+    "closedActionValue": false
 }
 ```
+
+When HomeKit asks for a state the door isn't in, the open/close command is always sent, even if the action DP already holds that value (for example a relay left on after the door was moved with its remote). A repeated request for the state the door is already in sends nothing.
 
 **Manufacturer-specific defaults.** Most openers report a plain boolean state on a numeric data-point. Some report string states and use different action/status data-points; set `manufacturer` and the plugin picks sensible defaults for you (each still overridable with `dpAction`/`dpStatus`):
 

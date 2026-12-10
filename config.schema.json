@@ -997,6 +997,42 @@
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['GarageDoor'].includes(model.devices[arrayIndices].type);"
               }
             },
+            "statusOpen": {
+              "type": "string",
+              "title": "Status value: open",
+              "placeholder": "true",
+              "description": "Value the status DP reports when the door is open (true/false, a number, or a word). Generic doors only. Default: true",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['GarageDoor'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "statusClosed": {
+              "type": "string",
+              "title": "Status value: closed",
+              "placeholder": "false",
+              "description": "Value the status DP reports when the door is closed. Generic doors only. Default: false",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['GarageDoor'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "openActionValue": {
+              "type": "string",
+              "title": "Action value: open",
+              "placeholder": "true",
+              "description": "Value written to the action DP to open the door. For a pulse relay that toggles the door, set both action values to true. Generic doors only. Default: true",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['GarageDoor'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "closedActionValue": {
+              "type": "string",
+              "title": "Action value: close",
+              "placeholder": "false",
+              "description": "Value written to the action DP to close the door. Generic doors only. Default: false",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['GarageDoor'].includes(model.devices[arrayIndices].type);"
+              }
+            },
             "dpOpen": {
               "type": "integer",
               "placeholder": "101",
