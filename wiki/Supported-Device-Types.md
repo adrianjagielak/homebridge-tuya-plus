@@ -658,7 +658,9 @@ external stop, where close is accepted immediately), a close is sent as
 
     /* Override the default datapoint identifier for the reported state.
        11 (stopped) and 12 (opening/open) are treated as OPEN; 13
-       (closing/closed) is treated as CLOSED. */
+       (closing/closed) is treated as CLOSED. Word values are understood too:
+       "open"/"opening"/"stopped" are OPEN, "closed"/"closing" are CLOSED
+       (e.g. a controller whose Tuya `status` DP is 124). */
     "dpState": 105,
 
     /* Optional. The controller ignores a close while the gate is moving,

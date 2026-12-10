@@ -134,6 +134,43 @@ describe('SimpleGarageDoorAccessory._onDeviceChange', () => {
         expect(instance.currentDoorState).toBe(CDS.OPEN);
     });
 
+    test.each([
+        ['open', CDS.OPEN],
+        ['opening', CDS.OPEN],
+        ['stopped', CDS.OPEN],
+        ['closed', CDS.CLOSED],
+        ['closing', CDS.CLOSED],
+        ['Close', CDS.CLOSED],
+    ])('Word status %p maps to door state %p (issue #107)', (word, expected) => {
+        const { instance } = makeSimpleGarage();
+        instance.currentDoorState = expected === CDS.OPEN ? CDS.CLOSED : CDS.OPEN;
+
+        instance._onDeviceChange({ '105': word });
+
+        expect(instance.currentDoorState).toBe(expected);
+    });
+
+    test('Unknown word status values are ignored', () => {
+        const { instance } = makeSimpleGarage();
+        instance.currentDoorState = CDS.CLOSED;
+
+        instance._onDeviceChange({ '105': 'calibrating' });
+
+        expect(instance.currentDoorState).toBe(CDS.CLOSED);
+        expect(instance.characteristicCurrentDoorState.updateValue).not.toHaveBeenCalled();
+    });
+
+    test('A word "closed" report moves the committed target so a later open goes out', () => {
+        const { instance, device } = makeSimpleGarage();
+        instance._committedTarget = TDS.OPEN;
+
+        instance._onDeviceChange({ '105': 'closed' });
+        expect(instance._committedTarget).toBe(TDS.CLOSED);
+
+        instance.setTargetDoorState(TDS.OPEN);
+        expect(device.update).toHaveBeenCalledWith({ '101': true });
+    });
+
     test('Unknown DP values are ignored', () => {
         const { instance } = makeSimpleGarage();
         instance.currentDoorState = CDS.CLOSED;
@@ -236,6 +273,16 @@ describe('SimpleGarageDoorAccessory.setTargetDoorState — close (stop-before-cl
         instance.accessory.context.cachedTargetDoorState = TDS.OPEN;
         instance._committedTarget = TDS.OPEN;
     }
+
+    test('CLOSE fires immediately when a word status reads "stopped"', () => {
+        const { instance, device } = makeSimpleGarage();
+        openGate(instance, device, 'stopped');
+
+        instance.setTargetDoorState(TDS.CLOSED);
+
+        expect(device.update).toHaveBeenCalledTimes(1);
+        expect(device.update).toHaveBeenCalledWith({ '102': true });
+    });
 
     test('CLOSE fires immediately when the gate is already stopped (state 11)', () => {
         const { instance, device, accessory } = makeSimpleGarage();
