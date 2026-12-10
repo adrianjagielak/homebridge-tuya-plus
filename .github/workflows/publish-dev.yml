@@ -1,8 +1,9 @@
 name: Publish to npm (dev + PR test builds)
 
-# This workflow publishes two kinds of UNSTABLE builds to npm. Stable releases
-# always live on the `latest` dist-tag and are cut manually; nothing here ever
-# touches `latest`.
+# This workflow publishes two kinds of UNSTABLE builds to npm, plus stable
+# releases: a push to `main` that bumps package.json's version (a release
+# commit) publishes that version to `latest` (job `publish-release`). Nothing
+# else here touches `latest`.
 #
 # 1. Dev builds (automatic) — every push to `main`:
 #      * Published under the `dev` dist-tag.
@@ -10,7 +11,8 @@ name: Publish to npm (dev + PR test builds)
 #        package.json at 3.13.0 -> dev builds target 3.14.0. In semver these
 #        sort below the eventual 3.14.0 release, so `latest` always wins.
 #      * Release commits are skipped: if a push changes package.json's version
-#        (you bumped it to cut a real release), no dev build is published.
+#        (you bumped it to cut a real release), no dev build is published;
+#        `publish-release` publishes it to `latest` instead.
 #
 # 2. PR test builds (manual) — a maintainer comments `/publish` on a PR:
 #      * Published under a PR-specific `pr-<N>` dist-tag (e.g. pr-57), with a
@@ -186,6 +188,47 @@ jobs:
       # --provenance attaches a signed build attestation (needs a public repo).
       - name: Publish (dev tag)
         run: npm publish --tag dev --provenance --ignore-scripts
+
+  # Release commits (package.json version bumped in this push) publish the
+  # bumped version to `latest`. This has to live in this file: npm allows only
+  # one trusted publisher per package, and it is bound to publish-dev.yml +
+  # `npm-dev`. Skipped if that version is already on npm, so publishing by hand
+  # first stays harmless.
+  publish-release:
+    needs: [test, prepare]
+    if: github.event_name == 'push' && needs.prepare.outputs.should_publish == 'false'
+    runs-on: ubuntu-latest
+    environment: npm-dev
+    permissions:
+      contents: read # checkout
+      id-token: write # OIDC -> npm Trusted Publishing (no stored token)
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+
+      # Trusted Publishing (OIDC) requires npm >= 11.5.1.
+      - name: Ensure OIDC-capable npm
+        run: npm install -g npm@latest
+
+      - name: Check whether this version is already published
+        id: exists
+        run: |
+          NAME="$(node -p "require('./package.json').name")"
+          VERSION="$(node -p "require('./package.json').version")"
+          if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
+            echo "::notice::$NAME@$VERSION is already on npm; nothing to publish."
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish (latest tag)
+        if: steps.exists.outputs.published == 'false'
+        run: npm publish --tag latest --provenance --ignore-scripts
 
   # ===========================================================================
   # PR PATH — maintainer comments `/publish` on a PR. (New.)
