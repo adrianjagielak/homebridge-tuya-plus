@@ -266,7 +266,7 @@ These devices have cooling and/or heating capabilities; they could also have _dr
 
 Tuya devices don't follow a unified pattern for naming the modes, for example cooling mode is called _COOL_ on Kogan's KAPRA14WFGA but _cold_ on Igenix's IG9901WIFI and most "standard" Tuya AC (category `kt`) firmwares. The phrases are also **case-sensitive**. By default, the plugin uses the phrases _COOL_, _HEAT_ and _AUTO_ while communicating with your device; if your device uses different phrases (a very common case — many ACs report lowercase `cold` / `hot` / `auto` / `wet` / `wind`), override them with `cmdCool`, `cmdHeat` and `cmdAuto`. If the modes don't switch at all, this is almost always the reason.
 
-> **Tip — finding the exact phrases.** The phrases are the raw values of the `mode` data-point (DP `4`). You can read them from the [Tuya IoT Platform](https://iot.tuya.com) → _Cloud → API Explorer → Query Things Data Model_ (or _Get Device Specification_) for your device. For example, a device whose `mode` enum range is `["auto","cold","wet","wind","hot"]` needs `cmdCool: "cold"`, `cmdHeat: "hot"`, `cmdAuto: "auto"`.
+> **Tip — finding the exact phrases.** The phrases are the raw values of the `mode` data-point (DP `4`). You can read them from the [Tuya IoT Platform](https://iot.tuya.com) → _Cloud → API Explorer → Query Things Data Model_ (or _Get Device Specification_) for your device. For example, a device whose `mode` enum range is `["auto","cold","wet","wind","hot"]` needs `cmdCool: "cold"`, `cmdHeat: "hot"`, `cmdAuto: "auto"`. Some devices use numbers instead: if `"0"` is auto, `"1"` is cool and `"4"` is heat, set `cmdCool: "1"`, `cmdHeat: "4"`, `cmdAuto: "0"`.
 
 The fan speed data-point (DP `5`, `windspeed`) is usually an **enum of string values** like `"1"`, `"2"`, `"3"`. Set `fanSpeedSteps` to the number of speeds (e.g. `3`); this both maps HomeKit's 0–100 % slider onto the right number of steps and — importantly — sends the speed as a string, which these firmwares require. Without it the fan may silently ignore speed changes.
 
@@ -1247,7 +1247,7 @@ Air purifiers exposed as a HomeKit Air Purifier with on/off, an auto mode, fan-s
 ```
 
 ### Dehumidifiers
-Dehumidifiers exposed as a HomeKit Humidifier/Dehumidifier with a target-humidity slider and optional fan-speed and child-lock controls. The data-points are fixed; only the options below are configurable.
+Dehumidifiers exposed as a HomeKit Humidifier/Dehumidifier with a target-humidity slider, current humidity and temperature, and optional fan-speed and child-lock controls. The data-points default to the values below and can each be overridden for devices that number them differently.
 
 ```json5
 {
@@ -1275,12 +1275,45 @@ Dehumidifiers exposed as a HomeKit Humidifier/Dehumidifier with a target-humidit
     "maxSpeed": 2,
     "speedSteps": 1,
 
+    /* For devices whose fan speed is a word rather than a number: the values,
+       lowest first. The slider then has one stop per value and minSpeed /
+       maxSpeed / speedSteps are ignored. */
+    "fanSpeedValues": ["low", "high"],
+
     /* This device has no child-lock data-point — hides the lock control entirely. Default: false */
     "noChildLock": true,
 
     /* Keep the child-lock control visible but make toggling it a no-op
        (useful if the device exposes the lock DP but doesn't honour writes). Default: false */
-    "noLock": true
+    "noLock": true,
+
+    /* Data-point overrides. Defaults shown. The older `dps<Name>` spelling
+       (e.g. "dpsHumidity") is still accepted. */
+    "dpActive": 1,
+    "dpHumidity": 4,              /* target humidity */
+    "dpFanSpeed": 6,
+    "dpChildLock": 7,
+    "dpTankState": 11,
+    "dpCurrentTemperature": 103,
+    "dpCurrentHumidity": 104
+}
+```
+
+For example, a Pro Breeze 20L compressor dehumidifier reports power on DP 1, target humidity (30–80%) on 2, fan speed as `"low"`/`"high"` on 4, room humidity on 6, room temperature on 7 and child lock on 16:
+
+```json5
+{
+    "name": "Dehumidifier",
+    "type": "Dehumidifier",
+    "id": "032000123456789abcde",
+    "key": "0123456789abcdef",
+    "minHumidity": 30,
+    "dpHumidity": 2,
+    "dpFanSpeed": 4,
+    "fanSpeedValues": ["low", "high"],
+    "dpCurrentHumidity": 6,
+    "dpCurrentTemperature": 7,
+    "dpChildLock": 16
 }
 ```
 
