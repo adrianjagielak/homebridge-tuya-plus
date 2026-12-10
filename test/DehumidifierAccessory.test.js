@@ -178,3 +178,28 @@ describe('DehumidifierAccessory change events', () => {
         expect(char(Service.HumidifierDehumidifier, Characteristic.WaterLevel).value).toBe(100);
     });
 });
+
+describe('DehumidifierAccessory fan On', () => {
+    test('reflects the power state at startup', () => {
+        const { char } = register({ '1': true, '4': 'low' });
+        expect(char(Service.Fan, Characteristic.On).value).toBe(true);
+    });
+
+    test('follows the power data point', () => {
+        const { char, onChange } = register({ '1': true, '4': 'low' });
+        onChange({ '1': false }, { '1': false, '4': 'low' });
+        expect(char(Service.Fan, Characteristic.On).value).toBe(false);
+    });
+
+    test('turning the fan tile off switches the dehumidifier off', async () => {
+        const { char, device } = register({ '1': true, '4': 'low' });
+        const onSet = char(Service.Fan, Characteristic.On).onSet.mock.calls[0][0];
+        await onSet(false);
+        expect(device.update).toHaveBeenCalledWith({ '1': false });
+    });
+
+    test('is not wired when noSpeed is set', () => {
+        const { char } = register({ '1': true }, { noSpeed: true });
+        expect(char(Service.Fan, Characteristic.On).onSet).not.toHaveBeenCalled();
+    });
+});
