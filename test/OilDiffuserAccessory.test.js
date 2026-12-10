@@ -48,3 +48,20 @@ describe('OilDiffuserAccessory.getColorTemperature', () => {
         expect(() => instance.getColorTemperature()).toThrow(HAP.HapStatusError);
     });
 });
+
+// ---------------------------------------------------------------------------
+// manufacturer
+// ---------------------------------------------------------------------------
+describe('OilDiffuserAccessory manufacturer detection', () => {
+    test('works without a configured manufacturer', () => {
+        const { instance } = makeDiffuser({}, { manufacturer: undefined });
+        expect(instance._isBelleLife()).toBe(false);
+        expect(instance._isGeeni()).toBe(false);
+        expect(instance._isAsakuki()).toBe(false);
+    });
+
+    test('matches case- and whitespace-insensitively', () => {
+        const { instance } = makeDiffuser({}, { manufacturer: ' Geeni ' });
+        expect(instance._isGeeni()).toBe(true);
+    });
+});
