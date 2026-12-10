@@ -2,8 +2,10 @@ name: Publish to npm (dev + PR test builds)
 
 # This workflow publishes two kinds of UNSTABLE builds to npm, plus stable
 # releases: a push to `main` that bumps package.json's version (a release
-# commit) publishes that version to `latest` (job `publish-release`). Nothing
-# else here touches `latest`.
+# commit) publishes that version to `latest` (job `publish-release`), and the
+# matching tag + GitHub release is created with rolled-up notes (job
+# `create-release`, scripts/create-release.js). Nothing else here touches
+# `latest`.
 #
 # 1. Dev builds (automatic) — every push to `main`:
 #      * Published under the `dev` dist-tag.
@@ -229,6 +231,36 @@ jobs:
       - name: Publish (latest tag)
         if: steps.exists.outputs.published == 'false'
         run: npm publish --tag latest --provenance --ignore-scripts
+
+  # Tags + GitHub release for the version in package.json, if missing. Runs on
+  # every push to main (not only release commits), so a release that wasn't
+  # created gets filled in by the next push. No npm credential here; the tag
+  # goes on the commit that last changed package.json's version.
+  create-release:
+    needs: [test]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the tag + release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Find the release commit
+        id: target
+        run: echo "sha=$(git log -n1 --format=%H -G '"version"' -- package.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Create release if missing
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ steps.target.outputs.sha }}
+        run: node scripts/create-release.js
 
   # ===========================================================================
   # PR PATH — maintainer comments `/publish` on a PR. (New.)
