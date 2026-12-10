@@ -123,6 +123,12 @@ These are light bulbs that let you control the brightness and tune the bulb's li
     /* Override the default datapoint identifier for color-temperature. Default: "3" */
     "dpColorTemperature": 3,
 
+    /* Optional. A second, separately switched light on the same device, such as
+       the night light / ambient ring of a ceiling light or downlight (Tuya code
+       `switch_night_light`, usually DP 54). Shown as an extra light named
+       "<name> Night Light". */
+    "dpNightLight": 54,
+
     /* Minimum white temperature mired value
        (See https://en.wikipedia.org/wiki/Mired). Default: 0 */
     "minWhiteColor": 140,
@@ -164,6 +170,12 @@ It is common for `HEXHSB` devices to use white color temperature and brightness 
 
     /* Override the default datapoint identifier for color. Default: "5" */
     "dpColor": 5,
+
+    /* Optional. A second, separately switched light on the same device, such as
+       the night light / ambient ring of a ceiling light (Tuya code
+       `switch_night_light`, usually DP 54). Shown as an extra light named
+       "<name> Night Light". */
+    "dpNightLight": 54,
 
     /* Override the mode phrases the device uses for white vs colour
        (both "cmdColour" and "cmdColor" spellings are accepted).
