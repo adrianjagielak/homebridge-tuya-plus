@@ -648,6 +648,83 @@ the status DP already reads `11` (stopped, e.g. after a partial-open or an
 external stop, where close is accepted immediately), a close is sent as
 **stop → wait `stopBeforeCloseMs` → close**. There is no obstruction detection.
 
+#### Controllers with distinct open/closed values
+
+Some controllers report a value for each endpoint, plus either one value
+shared by both directions of travel or a separate value per direction. Set
+these device options (they are **values on the state DP**, not DP
+identifiers). For a shared moving value, e.g. `3` open / `4` moving / `5` closed:
+
+```json
+"stateOpen": 3,
+"stateMoving": 4,
+"stateClosed": 5
+```
+
+For a value per direction, e.g. `2` opening / `3` open / `4` closing / `5` closed:
+
+```json
+"stateOpen": 3,
+"stateOpening": 2,
+"stateClosing": 4,
+"stateClosed": 5
+```
+
+Setting any one of them switches the device to this model. `stateOpen` and
+`stateClosed` default to `3`/`5`; `stateMoving` defaults to `4` unless
+`stateOpening` or `stateClosing` is set. All values must differ (an invalid
+value falls back to its default, and duplicates fall back to the 11/12/13
+model, each with a warning in the log). Values not listed — such as a brief
+`11` some controllers report as a close starts — are ignored. Leave them all
+unset to keep the behavior above. To find your controller's values, turn on
+`debug.logStateChanges`, then open and close the gate and watch the state DP.
+
+HomeKit then shows native **Open**, **Closed**, **Opening** and **Closing**
+states. Per-direction values are used as reported. A shared moving value says
+nothing about direction, so the plugin infers it:
+
+| Before | Reported | HomeKit |
+|---|---|---|
+| Fully closed | moving | Opening |
+| Fully open | moving | Closing |
+| Already moving, after a command from HomeKit | moving | the direction of that command |
+| Any | open / closed | Open / Closed |
+
+This works the same whether the gate was moved from HomeKit, a physical remote
+or the Tuya app, and both the current and target door state follow it, so a
+gate opened by a remote can be closed from the Home app straight away. The last
+endpoint is remembered across restarts. What the plugin can't see: a reversal
+or stop made outside HomeKit while the gate is already moving, since the
+controller keeps reporting the same moving value; HomeKit catches up when the
+next endpoint is reported.
+
+A fully open gate is closed directly, a moving gate gets
+**stop → wait `stopBeforeCloseMs` → close**, and a fully closed gate needs no
+command. After a partial open's stop is delivered, HomeKit shows **Stopped**
+(no stopped value has been confirmed on these controllers, so the travel value
+stays as it was). That state is
+remembered across restarts and cleared by the next command or endpoint. From
+there the partial switch OFF or Force Close closes the gate, and Force Open
+resumes opening (the main toggle's target is still Open, so it would only close).
+
+**Limit switches (optional, advanced).** Many of these controllers also expose
+`l_open`/`l_close` limit switch DPs. They are unreliable on some hardware, so
+they are ignored unless you set `dpLimitOpen`/`dpLimitClosed` — and only do
+that after checking in the Tuya app or API that each reads `true` exactly when
+the gate is at that end. When set, an active limit switch is taken as the
+endpoint even if the state DP still reads moving. A definite open/closed state
+value always wins over the limit switches, both switches active at once is
+ignored, and limit switches can't tell a moving gate from one stopped part-way.
+They only take effect together with the state options above.
+
+```json
+"stateOpen": 3,
+"stateMoving": 4,
+"stateClosed": 5,
+"dpLimitClosed": 106,
+"dpLimitOpen": 107
+```
+
 ```json5
 {
     "name": "My Sliding Gate",
@@ -676,14 +753,22 @@ external stop, where close is accepted immediately), a close is sent as
        (e.g. a controller whose Tuya `status` DP is 124). */
     "dpState": 105,
 
+    /* Optional. For controllers with distinct open/closed values and one
+       shared moving value — see "Controllers with distinct open/closed
+       values" above. Leave unset for 11/12/13 or word controllers. */
+    "stateOpen": 3,
+    "stateMoving": 4,
+    "stateClosed": 5,
+
     /* Optional. The controller ignores a close while the gate is moving,
-       so unless the state DP already reads 11 (stopped) the plugin sends
+       so unless the state DP already reads 11 (stopped), or stateOpen,
+       the plugin sends
        stop, waits this many milliseconds, then sends close. Tune to about
        how long the gate takes to halt after a stop. Default 1500. */
     "stopBeforeCloseMs": 1500,
 
-    /* Optional. If set, exposes an extra stateful switch that mirrors
-       whether the gate is currently open in HomeKit's view. Tapping it
+    /* Optional. If set, exposes an extra stateful switch that is ON while
+       the gate is open, opening or parked part-way. Tapping it
        ON triggers a partial-open: the gate opens and then stops itself
        this many milliseconds after it actually starts moving, leaving the
        gate partially open. Tapping it OFF triggers a standard full close.

@@ -1052,7 +1052,7 @@
             "dpStop": {
               "type": "integer",
               "placeholder": "103",
-              "description": "Datapoint identifier for the stop action (used only for the partial-open feature).",
+              "description": "Datapoint identifier for the stop action (used for partial open and stop-before-close).",
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['SimpleGarageDoor'].includes(model.devices[arrayIndices].type);"
               }
@@ -1060,7 +1060,63 @@
             "dpState": {
               "type": "integer",
               "placeholder": "105",
-              "description": "Datapoint identifier for the reported state. Values 11 (stopped) and 12 (opening/open) are treated as OPEN; 13 (closing/closed) is treated as CLOSED. Word values work too: open/opening/stopped are OPEN, closed/closing are CLOSED.",
+              "description": "Datapoint identifier for the reported state. Values 11 (stopped) and 12 (opening/open) are treated as OPEN; 13 (closing/closed) is treated as CLOSED. Word values work too: open/opening/stopped are OPEN, closed/closing are CLOSED. Controllers that report distinct open/closed values plus one shared moving value (e.g. 3/4/5) should set stateOpen/stateMoving/stateClosed instead.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['SimpleGarageDoor'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "stateOpen": {
+              "type": "integer",
+              "placeholder": "3",
+              "description": "Optional. Value the state DP reports when the gate is fully open. Setting any of stateOpen/stateClosed/stateMoving/stateOpening/stateClosing switches this device to the distinct-endpoint model with native Opening/Closing states (stateOpen/stateClosed default to 3/5; stateMoving defaults to 4 unless stateOpening or stateClosing is set). Leave them all empty to keep the 11/12/13 and word behavior.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['SimpleGarageDoor'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "stateMoving": {
+              "type": "integer",
+              "placeholder": "4",
+              "description": "Optional. Value the state DP reports while the gate is moving in either direction, for controllers that share one value. The direction is inferred from the endpoint it left or the last command sent from HomeKit. If your controller reports separate values per direction, set stateOpening/stateClosing instead. Setting any of stateOpen/stateClosed/stateMoving/stateOpening/stateClosing switches this device to the distinct-endpoint model with native Opening/Closing states (stateOpen/stateClosed default to 3/5; stateMoving defaults to 4 unless stateOpening or stateClosing is set). Leave them all empty to keep the 11/12/13 and word behavior.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['SimpleGarageDoor'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "stateClosed": {
+              "type": "integer",
+              "placeholder": "5",
+              "description": "Optional. Value the state DP reports when the gate is fully closed. Setting any of stateOpen/stateClosed/stateMoving/stateOpening/stateClosing switches this device to the distinct-endpoint model with native Opening/Closing states (stateOpen/stateClosed default to 3/5; stateMoving defaults to 4 unless stateOpening or stateClosing is set). Leave them all empty to keep the 11/12/13 and word behavior.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['SimpleGarageDoor'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "stateOpening": {
+              "type": "integer",
+              "placeholder": "2",
+              "description": "Optional. Value the state DP reports while the gate is opening, for controllers with a separate value per direction. Setting any of stateOpen/stateClosed/stateMoving/stateOpening/stateClosing switches this device to the distinct-endpoint model with native Opening/Closing states (stateOpen/stateClosed default to 3/5; stateMoving defaults to 4 unless stateOpening or stateClosing is set). Leave them all empty to keep the 11/12/13 and word behavior.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['SimpleGarageDoor'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "stateClosing": {
+              "type": "integer",
+              "placeholder": "4",
+              "description": "Optional. Value the state DP reports while the gate is closing, for controllers with a separate value per direction. Setting any of stateOpen/stateClosed/stateMoving/stateOpening/stateClosing switches this device to the distinct-endpoint model with native Opening/Closing states (stateOpen/stateClosed default to 3/5; stateMoving defaults to 4 unless stateOpening or stateClosing is set). Leave them all empty to keep the 11/12/13 and word behavior.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['SimpleGarageDoor'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "dpLimitOpen": {
+              "type": "integer",
+              "placeholder": "107",
+              "description": "Optional, advanced. Datapoint of the fully-open limit switch (Tuya code l_open). Only used with stateOpen/stateMoving/stateClosed, and only to recognize the open endpoint before the state DP reports it; it never overrides a definite state value. Verify it reads true only when the gate is fully open on your hardware before setting it.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['SimpleGarageDoor'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "dpLimitClosed": {
+              "type": "integer",
+              "placeholder": "106",
+              "description": "Optional, advanced. Datapoint of the fully-closed limit switch (Tuya code l_close). Only used with stateOpen/stateMoving/stateClosed, and only to recognize the closed endpoint before the state DP reports it; it never overrides a definite state value. Verify it reads true only when the gate is fully closed on your hardware before setting it.",
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['SimpleGarageDoor'].includes(model.devices[arrayIndices].type);"
               }
@@ -1068,7 +1124,7 @@
             "stopBeforeCloseMs": {
               "type": "integer",
               "placeholder": "1500",
-              "description": "Optional. The controller ignores a close command while the gate is actively moving, so unless the state DP already reads 11 (stopped) the plugin sends stop, waits this many milliseconds, then sends close. Tune to roughly how long the gate takes to halt after a stop. Default 1500.",
+              "description": "Optional. The controller ignores a close command while the gate is actively moving, so unless the state DP already reads 11 (stopped) — or the configured stateOpen — the plugin sends stop, waits this many milliseconds, then sends close. Tune to roughly how long the gate takes to halt after a stop. Default 1500.",
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['SimpleGarageDoor'].includes(model.devices[arrayIndices].type);"
               }
@@ -1076,7 +1132,7 @@
             "partialOpenMs": {
               "type": "integer",
               "placeholder": "2000",
-              "description": "Optional. If set, exposes an extra stateful switch that mirrors whether the gate is currently open. Tapping it ON triggers a partial-open (the gate opens and then stops itself this many milliseconds later, leaving the gate partially open). Tapping it OFF triggers a standard full close. Leave empty to skip the switch.",
+              "description": "Optional. If set, exposes an extra stateful switch that is ON while the gate is open, opening or parked part-way. Tapping it ON triggers a partial-open (the gate opens and then stops itself this many milliseconds later, leaving the gate partially open). Tapping it OFF triggers a standard full close. Leave empty to skip the switch.",
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['SimpleGarageDoor'].includes(model.devices[arrayIndices].type);"
               }
