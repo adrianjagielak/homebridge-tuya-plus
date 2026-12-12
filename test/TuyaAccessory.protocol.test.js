@@ -387,6 +387,40 @@ describe('0x6699 (3.5+) receives', () => {
         await new Promise(resolve => device._msgHandler_3_5({msg: pkt}, resolve));
         expect(device.state).toEqual({'3': 'auto'});
     });
+
+    describe('a device that refuses the state query', () => {
+        const refusal = Buffer.concat([Buffer.alloc(4), Buffer.from('json obj data unvalid')]);
+        const receive = (device, cmd, payload) => new Promise(resolve =>
+            device._msgHandler_3_5({msg: buildPacket35(KEY, cmd, 3, payload)}, resolve));
+
+        test.each([10, 16])('is asked to refresh its configured data-points (command %i)', async cmd => {
+            const device = makeDevice('3.5', {dpPower: 20, dpMode: '21', dpBrightness: 22, dpColor: 22, dpLight: 'switch_led', dpStatus: ''});
+            const written = attachSocketStub(device);
+            const onChange = jest.fn();
+            device.on('change', onChange);
+
+            await receive(device, cmd, refusal);
+
+            expect(written).toHaveLength(1);
+            expect(written[0].readUInt32BE(10)).toBe(18);
+            expect(JSON.parse(decryptPacket35(KEY, written[0]).toString())).toEqual({dpId: [20, 21, 22]});
+            expect(onChange).not.toHaveBeenCalled();
+
+            await receive(device, 8, statusPayload('3.5', {'20': true, '22': 210}));
+
+            expect(onChange).toHaveBeenCalledTimes(1);
+            expect(device.state).toEqual({'20': true, '22': 210});
+        });
+
+        test('is sent nothing when no data-points are configured', async () => {
+            const device = makeDevice('3.5');
+            const written = attachSocketStub(device);
+
+            await receive(device, 16, refusal);
+
+            expect(written).toHaveLength(0);
+        });
+    });
 });
 
 describe('3.5+ session key negotiation', () => {
