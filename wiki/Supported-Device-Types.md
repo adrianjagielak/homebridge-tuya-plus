@@ -1511,6 +1511,18 @@ A single irrigation/shower/faucet valve exposed as a HomeKit Valve, with an opti
     "defaultDuration": 600,
 
     /* Don't expose the run timer (Set/Remaining Duration) at all. Default: false */
-    "noTimer": false
+    "noTimer": false,
+
+    /* Data-point of the device's own countdown, in seconds (often `countdown_1`).
+       When set, the device runs the timer instead of Homebridge: a run started in
+       HomeKit writes it (the device shows it and turns off by itself), and a
+       countdown set from the Tuya app or the device shows up in HomeKit.
+       Turning on without a countdown (e.g. the physical button) runs until
+       turned off. Default: unset (Homebridge runs the timer) */
+    "dpCountdown": 7,
+
+    /* Longest duration offered to HomeKit, in seconds; match the device's
+       countdown limit. Only used with dpCountdown. Default: 3600 */
+    "maxDuration": 7200
 }
 ```
