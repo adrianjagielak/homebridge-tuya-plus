@@ -1,0 +1,9 @@
+# Maintainer-only tooling, run from a repo checkout (CI release job, npm dist-tag
+# cleanup); not part of the plugin. Keeping it out of the package also keeps
+# Homebridge's plugin verification from flagging its environment access.
+scripts/
+.github/
+
+# Mirrors .gitignore, which npm stops reading once this file exists.
+.idea
+.DS_Store
