@@ -1,5 +1,6 @@
 const TuyaAccessory = require('./lib/TuyaAccessory');
 const TuyaDevice = require('./lib/TuyaDevice');
+const TuyaGateway = require('./lib/TuyaGateway');
 const TuyaDiscovery = require('./lib/TuyaDiscovery');
 const TuyaCloudApi = require('./lib/TuyaCloudApi');
 const TuyaCloudMessaging = require('./lib/TuyaCloudMessaging');
@@ -153,6 +154,9 @@ class TuyaLan {
     // One TuyaDevice per configured device, keyed by Tuya id, so discovery can
     // hand each its LAN target once it's found on the network.
     this.tuyaDevices = new Map();
+    // Gateways from the optional top-level `gateways` list, keyed by Tuya id.
+    // Each owns the one LAN connection its sub-devices share.
+    this.gateways = new Map();
     // A SINGLE shared Tuya Cloud session (OpenAPI token + realtime MQTT) for the
     // whole platform — the global fallback every device can lean on. Stays null
     // unless cloud credentials are configured.
@@ -185,7 +189,10 @@ class TuyaLan {
     // into (or falls back to) the cloud shares one token and one MQTT stream.
     this._setupCloudSession();
 
+    this._setupGateways();
+
     const lanDeviceIds = []; // ids we still want to find on the LAN
+    const subDeviceIds = []; // ids reached through a gateway
     const connectedDevices = []; // ids discovered on the LAN
     const fakeDevices = [];
     const seenUUIDs = new Set(); // accessory UUIDs already configured this run
@@ -241,6 +248,12 @@ class TuyaLan {
       this.tuyaDevices.set(device.id, tuyaDevice);
       this.addAccessory(tuyaDevice);
 
+      if (device.gatewayId != null || device.cid != null) {
+        if (this._attachToGateway(device, tuyaDevice))
+          subDeviceIds.push(device.id);
+        return;
+      }
+
       // A device with a local key can be reached on the LAN, so it wants
       // discovery; the cloud, when configured, is its fallback. A device with
       // no key is cloud-only (e.g. a battery-powered "sleepy" unit) and relies
@@ -266,7 +279,11 @@ class TuyaLan {
       );
     });
 
-    if (lanDeviceIds.length === 0) {
+    const gatewayIds = [...this.gateways.values()]
+      .filter((gateway) => gateway.subDevices.size)
+      .map((gateway) => gateway.context.id);
+
+    if (lanDeviceIds.length === 0 && gatewayIds.length === 0) {
       if (this.tuyaDevices.size === 0 && fakeDevices.length === 0)
         this.log.error('No valid configured devices found.');
       return; // cloud-only (or empty) configuration: nothing to discover over the LAN
@@ -283,7 +300,7 @@ class TuyaLan {
       this.log.warn(
         'debug.forceCloudFallback is set: skipping LAN discovery; every device is forced onto the Tuya Cloud fallback.',
       );
-      lanDeviceIds.forEach((deviceId) => {
+      [...lanDeviceIds, ...subDeviceIds].forEach((deviceId) => {
         const tuyaDevice = this.tuyaDevices.get(deviceId);
         if (!tuyaDevice) return;
         if (tuyaDevice.cloud) {
@@ -305,10 +322,28 @@ class TuyaLan {
 
     this.log.info('Starting discovery...');
 
-    TuyaDiscovery.start({ ids: lanDeviceIds, log: this.log }).on(
+    TuyaDiscovery.start({
+      ids: [...lanDeviceIds, ...gatewayIds],
+      log: this.log,
+    }).on(
       'discover',
       (config) => {
         if (!config || !config.id) return;
+        const gateway = this.gateways.get(config.id);
+        if (gateway) {
+          if (!gateway.subDevices.size || connectedDevices.includes(config.id))
+            return;
+          connectedDevices.push(config.id);
+          this.log.info(
+            'Discovered gateway %s (%s, %s) for %d sub-device(s).',
+            gateway.context.name,
+            config.id,
+            config.version,
+            gateway.subDevices.size,
+          );
+          gateway.start({ ip: config.ip, version: config.version });
+          return;
+        }
         const tuyaDevice = this.tuyaDevices.get(config.id);
         if (!tuyaDevice) return this._warnUnconfiguredDevice(config);
         if (connectedDevices.includes(config.id)) return;
@@ -330,6 +365,26 @@ class TuyaLan {
     );
 
     setTimeout(() => {
+      gatewayIds.forEach((gatewayId) => {
+        if (connectedDevices.includes(gatewayId)) return;
+        const gateway = this.gateways.get(gatewayId);
+        if (gateway.context.ip) {
+          this.log.info(
+            'Failed to discover gateway %s (%s) in time but will connect via %s.',
+            gateway.context.name,
+            gatewayId,
+            gateway.context.ip,
+          );
+          gateway.start();
+        } else {
+          this.log.warn(
+            'Failed to discover gateway %s (%s) in time but will keep looking.',
+            gateway.context.name,
+            gatewayId,
+          );
+        }
+      });
+
       lanDeviceIds.forEach((deviceId) => {
         if (connectedDevices.includes(deviceId)) return;
 
@@ -359,6 +414,76 @@ class TuyaLan {
         }
       });
     }, this.config.discoverTimeout ?? DEFAULT_DISCOVER_TIMEOUT);
+  }
+
+  // The optional top-level `gateways` list: hubs (Bluetooth mesh, Zigbee) whose
+  // sub-devices are reached through the gateway's own LAN connection. A gateway
+  // is not an accessory; it only carries the connection details.
+  _setupGateways() {
+    const gateways = Array.isArray(this.config.gateways)
+      ? this.config.gateways
+      : [];
+    gateways.forEach((config) => {
+      if (!config || typeof config !== 'object') return;
+      const id = ('' + (config.id || '')).trim();
+      const key = ('' + (config.key || '')).trim();
+      const name = ('' + (config.name || '')).trim() || 'Gateway ' + id.slice(-4);
+      if (!id || !key)
+        return this.log.error(
+          'Gateway %s needs both an id and a local key; its sub-devices will use the Tuya Cloud fallback if configured.',
+          id || name,
+        );
+      if (this.gateways.has(id))
+        return this.log.warn(
+          'Gateway %s is configured more than once; ignoring the duplicate entry.',
+          id,
+        );
+      this.gateways.set(
+        id,
+        new TuyaGateway({
+          id,
+          key,
+          name,
+          ip: ('' + (config.ip || '')).trim(),
+          version: config.version,
+          forceVersion: config.forceVersion,
+          log: this.log,
+        }),
+      );
+    });
+  }
+
+  // Returns true when the device now reaches the LAN through its gateway.
+  _attachToGateway(device, tuyaDevice) {
+    const name = tuyaDevice.context.name;
+    const gatewayId = ('' + (device.gatewayId || '')).trim();
+    const gateway = this.gateways.get(gatewayId);
+    let problem;
+    if (!gatewayId || !TuyaGateway.normalizeCid(device.cid))
+      problem = 'needs both gatewayId and cid to be reached through a gateway';
+    else if (!gateway)
+      problem = `uses gateway ${gatewayId}, which isn't in the "gateways" list`;
+
+    let subDevice = null;
+    if (!problem) {
+      subDevice = gateway.addSubDevice({ cid: device.cid, name });
+      if (!subDevice)
+        problem = `shares cid ${device.cid} with another device on gateway ${gatewayId}`;
+    }
+
+    if (problem) {
+      this.log.error(
+        '%s (%s) %s.%s',
+        name,
+        device.id,
+        problem,
+        tuyaDevice.cloud ? ' It will use the Tuya Cloud fallback.' : '',
+      );
+      return false;
+    }
+
+    tuyaDevice.attachSubDevice(subDevice);
+    return true;
   }
 
   // The undocumented top-level `debug` block holds switches that only matter

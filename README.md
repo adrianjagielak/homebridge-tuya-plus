@@ -29,6 +29,7 @@ It continues the original [homebridge-tuya](https://github.com/iRayanKhan/homebr
 - **Optional cloud fallback.** Add Tuya Cloud credentials and any device the LAN can't reach falls back to the cloud, including battery-powered devices that never appear on the LAN and sensors behind a gateway.
 - **Energy monitoring** for plugs that report voltage, current and power, shown in apps such as Eve.
 - **Group control.** One HomeKit light can drive a whole Galaxy Link light group over the LAN.
+- **Gateway sub-devices.** Bluetooth mesh and Zigbee devices behind a Tuya gateway are controlled locally through the gateway's connection.
 - **Configured in the Homebridge UI,** with a settings form for almost every device type and option.
 - Runs on **Homebridge 1.8+ and 2.x** with Node.js 20, 22, 24 or 26.
 
@@ -41,6 +42,7 @@ It continues the original [homebridge-tuya](https://github.com/iRayanKhan/homebr
   - [Data points (DPs)](#data-points-dps)
 - [Tuya Cloud fallback](#tuya-cloud-fallback)
 - [Galaxy Link LAN groups](#galaxy-link-lan-groups)
+- [Gateway sub-devices](#gateway-sub-devices)
 - [Troubleshooting](#troubleshooting)
 - [Updates and test builds](#updates-and-test-builds)
 - [Contributing](#contributing)
@@ -267,6 +269,22 @@ npx -p homebridge-tuya-plus tuya-lan-group-find --device "Living Room Downlights
 ```
 
 Groups need a light that uses Tuya protocol 3.3; on/off has been verified on ALUSSO fittings. Group lights stay on the LAN and never use the cloud fallback, since a cloud command would reach only the Wi-Fi member. See [Galaxy Link LAN groups](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Galaxy-Link-LAN-Groups.md) for the capture steps, configuration, limitations and how to revert.
+
+## Gateway sub-devices
+
+Bluetooth mesh and Zigbee devices have no LAN connection of their own, but their gateway does. List the gateway under a top-level `gateways` block with its ID and local key, then give each sub-device the gateway's ID as `gatewayId` and its node ID as `cid`, in place of a `key`:
+
+```json
+{
+  "platform": "TuyaLan",
+  "gateways": [{"name": "Hub", "id": "bfd5ad19468c4c6af2xxxx", "key": "0123456789abcdef"}],
+  "devices": [
+    {"name": "Dining Light", "type": "TWLight", "id": "bf460895daf2372dd7xxxx", "gatewayId": "bfd5ad19468c4c6af2xxxx", "cid": "01290e105e"}
+  ]
+}
+```
+
+The plugin keeps one connection to the gateway for all its sub-devices, and the cloud fallback (if configured) still covers them while the gateway is unreachable. See [Gateway sub-devices](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Gateway-Sub-Devices.md) for finding node IDs, data points and limitations.
 
 ## Troubleshooting
 

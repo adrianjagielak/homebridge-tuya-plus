@@ -7,8 +7,25 @@ jest.mock('../lib/TuyaDevice', () => jest.fn().mockImplementation(function(props
     this.context = {...props};
     this.cloud = props.cloudApi ? {} : null; // truthy iff a shared cloud session was handed in
     this.attachLan = jest.fn();
+    this.attachSubDevice = jest.fn();
     this._connect = jest.fn();
 }));
+jest.mock('../lib/TuyaGateway', () => {
+    const Gateway = jest.fn().mockImplementation(function(props) {
+        this.context = {...props};
+        this.subDevices = new Map();
+        this.addSubDevice = jest.fn(({cid}) => {
+            const key = String(cid).trim().toLowerCase();
+            if (this.subDevices.has(key)) return null;
+            const sub = {cid: key};
+            this.subDevices.set(key, sub);
+            return sub;
+        });
+        this.start = jest.fn();
+    });
+    Gateway.normalizeCid = cid => (cid == null ? '' : String(cid).trim().toLowerCase());
+    return Gateway;
+});
 jest.mock('../lib/TuyaAccessory', () => jest.fn().mockImplementation(function(props) {
     this.context = {...props};
     this._connect = jest.fn();
@@ -29,6 +46,7 @@ const TuyaAccessory = require('../lib/TuyaAccessory');
 const TuyaCloudApi = require('../lib/TuyaCloudApi');
 const TuyaCloudMessaging = require('../lib/TuyaCloudMessaging');
 const TuyaDiscovery = require('../lib/TuyaDiscovery');
+const TuyaGateway = require('../lib/TuyaGateway');
 
 const makeHap = () => ({
     Characteristic: class { setProps() { return this; } getDefaultValue() { return 0; } },
@@ -338,5 +356,73 @@ describe('TuyaLan — removeAccessory hardening', () => {
         platform.removeAccessory(accessory);
         expect(platform.api.unregisterPlatformAccessories).toHaveBeenCalledTimes(1);
         expect(platform.cachedAccessories.has('uuid:x')).toBe(false);
+    });
+});
+
+describe('TuyaLan — gateway sub-devices', () => {
+    const GW = (extra = {}) => ({id: 'bfgateway0000000000001', key: '0123456789abcdef', name: 'Hub', ...extra});
+    const LIGHT = (extra = {}) => ({id: 'bflight00000000000001', type: 'TWLight', name: 'Lamp', gatewayId: 'bfgateway0000000000001', cid: '01290E105E', ...extra});
+    const gatewayFor = id => TuyaGateway.mock.instances.find(g => g.context.id === id);
+
+    test('a sub-device is attached to its gateway and only the gateway is discovered', () => {
+        run({gateways: [GW()], devices: [LIGHT(), SW()]});
+        const gateway = gatewayFor('bfgateway0000000000001');
+        expect(gateway.addSubDevice).toHaveBeenCalledWith({cid: '01290E105E', name: 'Lamp'});
+        expect(instanceFor('bflight00000000000001').attachSubDevice).toHaveBeenCalledWith(gateway.subDevices.get('01290e105e'));
+        expect(TuyaDiscovery.start.mock.calls[0][0].ids).toEqual(['bf11111111111111', 'bfgateway0000000000001']);
+    });
+
+    test('gateways without sub-devices are not discovered', () => {
+        run({gateways: [GW()], devices: [SW()]});
+        expect(TuyaDiscovery.start.mock.calls[0][0].ids).toEqual(['bf11111111111111']);
+    });
+
+    test('discovering the gateway starts its shared connection once', () => {
+        const platform = run({gateways: [GW()], devices: [LIGHT()]});
+        const onDiscover = TuyaDiscovery.on.mock.calls.find(c => c[0] === 'discover')[1];
+        onDiscover({id: 'bfgateway0000000000001', ip: '10.0.0.39', version: '3.3'});
+        onDiscover({id: 'bfgateway0000000000001', ip: '10.0.0.39', version: '3.3'});
+        const gateway = gatewayFor('bfgateway0000000000001');
+        expect(gateway.start).toHaveBeenCalledTimes(1);
+        expect(gateway.start).toHaveBeenCalledWith({ip: '10.0.0.39', version: '3.3'});
+        expect(platform.log.warn).not.toHaveBeenCalled();
+    });
+
+    test('an undiscovered gateway connects via its configured ip after the timeout', () => {
+        run({gateways: [GW({ip: '10.0.0.39'})], devices: [LIGHT()]});
+        const gateway = gatewayFor('bfgateway0000000000001');
+        expect(gateway.start).not.toHaveBeenCalled();
+        jest.advanceTimersByTime(60000);
+        expect(gateway.start).toHaveBeenCalledWith();
+    });
+
+    test('a device referencing an unknown gateway is reported and not attached', () => {
+        const platform = run({gateways: [GW()], devices: [LIGHT({gatewayId: 'bfnope'})]});
+        expect(platform.log.error).toHaveBeenCalledWith('%s (%s) %s.%s', 'Lamp', 'bflight00000000000001', expect.stringContaining('bfnope'), '');
+        expect(instanceFor('bflight00000000000001').attachSubDevice).not.toHaveBeenCalled();
+    });
+
+    test('a missing cid or a duplicate cid is reported, with the cloud fallback noted', () => {
+        const platform = run({
+            cloud: CLOUD,
+            gateways: [GW()],
+            devices: [LIGHT(), LIGHT({id: 'bflight00000000000002', name: 'Twin'}), LIGHT({id: 'bflight00000000000003', name: 'NoCid', cid: ''})]
+        });
+        const errors = platform.log.error.mock.calls.map(c => c.slice(1).join(' '));
+        expect(errors).toEqual(expect.arrayContaining([
+            expect.stringMatching(/^Twin bflight00000000000002 shares cid 01290E105E .* It will use the Tuya Cloud fallback\.$/),
+            expect.stringMatching(/^NoCid bflight00000000000003 needs both gatewayId and cid/)
+        ]));
+    });
+
+    test('a gateway without a key is rejected', () => {
+        const platform = run({gateways: [GW({key: ''})], devices: [LIGHT()]});
+        expect(TuyaGateway).not.toHaveBeenCalled();
+        expect(platform.log.error).toHaveBeenCalledWith(expect.stringContaining('needs both an id and a local key'), 'bfgateway0000000000001');
+    });
+
+    test('forceCloudFallback skips gateway discovery too', () => {
+        run({cloud: CLOUD, debug: {forceCloudFallback: true}, gateways: [GW()], devices: [LIGHT()]});
+        expect(TuyaDiscovery.start).not.toHaveBeenCalled();
     });
 });
