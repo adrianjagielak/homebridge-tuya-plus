@@ -1067,7 +1067,7 @@ Standing and tower fans (Tuya category `fs`) commonly use DP `2` as a mode enum 
 ### Smart Fan with Light
 These are accessories that combine fan and lighting control in one device. Supported features include on/off switching, speed control, direction control (forward/reverse), as well as light power, brightness, and color temperature controls. There are multiple kinds of devices with different speed and light control capabilities.
 
-> **Key names.** This accessory uses **`dpFanOn`**, **`dpRotationSpeed`**, **`dpFanDirection`**, **`dpLightOn`** and **`dpColorTemp`**. Brightness is on Tuya's standard 10–1000 scale and colour temperature on Tuya's 0–1000 scale (mapped to the mired range below). Every option is optional; defaults are shown.
+> **Key names.** This accessory uses **`dpFanOn`**, **`dpRotationSpeed`**, **`dpFanDirection`**, **`dpLightOn`** and **`dpColorTemp`**. Brightness is on Tuya's standard 10–1000 scale and colour temperature on Tuya's 0–1000 scale (mapped to the mired range below; see `scaleWhiteColor` and `invertColorTemp` for fans that differ). Every option is optional; defaults are shown.
 
 ```json5
 {
@@ -1137,6 +1137,14 @@ These are accessories that combine fan and lighting control in one device. Suppo
 
     /* Warmest colour temperature, in mireds (~2700 K). Default: 370 */
     "maxWhiteColor": 370,
+
+    /* Top of the colour-temperature DP's range, for fans that don't use
+       Tuya's 0–1000 (e.g. 100 for a 0–100 DP). Default: 1000 */
+    "scaleWhiteColor": 1000,
+
+    /* Set to true if the colour-temperature DP runs cool-to-warm
+       (0 = coolest) instead of warm-to-cool. Default: false */
+    "invertColorTemp": false,
 
     /* Override "useStrings" for the light alone. Defaults to "useStrings" */
     "useStringsLight": true

@@ -464,7 +464,15 @@
               "type": "integer",
               "placeholder": "255",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['TWLight','RGBTWLight','RGBTWOutlet'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['TWLight','RGBTWLight','RGBTWOutlet','FanLight'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "invertColorTemp": {
+              "title": "Invert Colour Temperature",
+              "type": "boolean",
+              "description": "Enable if the colour-temperature DP runs cool-to-warm (0 = coolest) instead of Tuya's usual warm-to-cool.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['FanLight'].includes(model.devices[arrayIndices].type);"
               }
             },
             "outletCount": {
