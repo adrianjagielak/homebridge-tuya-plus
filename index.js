@@ -202,6 +202,9 @@ class TuyaLan {
         device.id = ('' + device.id).trim();
         // Cloud-only devices don't need a local key; only trim when present.
         if (device.key != null) device.key = ('' + device.key).trim();
+        if (device.gatewayId != null)
+          device.gatewayId = ('' + device.gatewayId).trim();
+        if (device.cid != null) device.cid = ('' + device.cid).trim();
         device.type = ('' + device.type).trim();
 
         device.ip = ('' + (device.ip || '')).trim();
@@ -248,7 +251,10 @@ class TuyaLan {
       this.tuyaDevices.set(device.id, tuyaDevice);
       this.addAccessory(tuyaDevice);
 
-      if (device.gatewayId != null || device.cid != null) {
+      // The config UI can save untouched fields as empty strings, so blank means
+      // not set. A leftover cid (the UI hides it without a gatewayId) must not
+      // take a device with its own key off the LAN either.
+      if (device.gatewayId || (device.cid && !device.key)) {
         if (this._attachToGateway(device, tuyaDevice))
           subDeviceIds.push(device.id);
         return;
@@ -282,6 +288,16 @@ class TuyaLan {
     const gatewayIds = [...this.gateways.values()]
       .filter((gateway) => gateway.subDevices.size)
       .map((gateway) => gateway.context.id);
+
+    // A gateway can be an accessory as well (e.g. a hub with a siren). It accepts
+    // a single local connection, so that device uses the gateway's.
+    const ownConnectionIds = lanDeviceIds.filter((deviceId) => {
+      if (!gatewayIds.includes(deviceId)) return true;
+      this.gateways
+        .get(deviceId)
+        .shareConnection(this.tuyaDevices.get(deviceId));
+      return false;
+    });
 
     if (lanDeviceIds.length === 0 && gatewayIds.length === 0) {
       if (this.tuyaDevices.size === 0 && fakeDevices.length === 0)
@@ -323,16 +339,15 @@ class TuyaLan {
     this.log.info('Starting discovery...');
 
     TuyaDiscovery.start({
-      ids: [...lanDeviceIds, ...gatewayIds],
+      ids: [...ownConnectionIds, ...gatewayIds],
       log: this.log,
     }).on(
       'discover',
       (config) => {
         if (!config || !config.id) return;
         const gateway = this.gateways.get(config.id);
-        if (gateway) {
-          if (!gateway.subDevices.size || connectedDevices.includes(config.id))
-            return;
+        if (gatewayIds.includes(config.id)) {
+          if (connectedDevices.includes(config.id)) return;
           connectedDevices.push(config.id);
           this.log.info(
             'Discovered gateway %s (%s, %s) for %d sub-device(s).',
@@ -345,7 +360,10 @@ class TuyaLan {
           return;
         }
         const tuyaDevice = this.tuyaDevices.get(config.id);
-        if (!tuyaDevice) return this._warnUnconfiguredDevice(config);
+        if (!tuyaDevice) {
+          if (!gateway) this._warnUnconfiguredDevice(config);
+          return;
+        }
         if (connectedDevices.includes(config.id)) return;
 
         connectedDevices.push(config.id);
@@ -376,6 +394,12 @@ class TuyaLan {
             gateway.context.ip,
           );
           gateway.start();
+        } else if (this.cloudApi) {
+          this.log.info(
+            'Failed to discover gateway %s (%s) on the LAN; its sub-devices will run over the Tuya Cloud fallback.',
+            gateway.context.name,
+            gatewayId,
+          );
         } else {
           this.log.warn(
             'Failed to discover gateway %s (%s) in time but will keep looking.',
@@ -385,7 +409,7 @@ class TuyaLan {
         }
       });
 
-      lanDeviceIds.forEach((deviceId) => {
+      ownConnectionIds.forEach((deviceId) => {
         if (connectedDevices.includes(deviceId)) return;
 
         const tuyaDevice = this.tuyaDevices.get(deviceId);
@@ -417,8 +441,8 @@ class TuyaLan {
   }
 
   // The optional top-level `gateways` list: hubs (Bluetooth mesh, Zigbee) whose
-  // sub-devices are reached through the gateway's own LAN connection. A gateway
-  // is not an accessory; it only carries the connection details.
+  // sub-devices are reached through the gateway's own LAN connection. An entry
+  // here only carries the connection details; it doesn't create an accessory.
   _setupGateways() {
     const gateways = Array.isArray(this.config.gateways)
       ? this.config.gateways
@@ -431,7 +455,7 @@ class TuyaLan {
       if (!id || !key)
         return this.log.error(
           'Gateway %s needs both an id and a local key; its sub-devices will use the Tuya Cloud fallback if configured.',
-          id || name,
+          id || config.name || '(unnamed)',
         );
       if (this.gateways.has(id))
         return this.log.warn(
@@ -462,7 +486,7 @@ class TuyaLan {
     if (!gatewayId || !TuyaGateway.normalizeCid(device.cid))
       problem = 'needs both gatewayId and cid to be reached through a gateway';
     else if (!gateway)
-      problem = `uses gateway ${gatewayId}, which isn't in the "gateways" list`;
+      problem = `uses gateway ${gatewayId}, which is missing or incomplete in the "gateways" list`;
 
     let subDevice = null;
     if (!problem) {

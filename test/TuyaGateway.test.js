@@ -200,3 +200,43 @@ describe('TuyaDevice with a gateway sub-device backend', () => {
         expect(device.lan).toBe(first);
     });
 });
+
+describe('A gateway that is also configured as a device', () => {
+    const ID = 'bfd5ad19468c4c6af2igxf';
+    const setup = (gatewayProps, deviceProps) => {
+        const gateway = makeGateway(gatewayProps);
+        const sub = gateway.addSubDevice({cid: 'aa', name: 'A'});
+        const device = new TuyaDevice({id: ID, key: 'fedcba9876543210', name: 'Siren', type: 'Outlet', log, connect: false, ...deviceProps});
+        gateway.shareConnection(device);
+        return {gateway, sub, device};
+    };
+
+    test('both use one connection, each with its own state', () => {
+        const {gateway, sub, device} = setup();
+        const onChange = jest.fn();
+        device.on('change', onChange);
+        gateway.start({ip: '10.0.0.39', version: '3.3'});
+        expect(TuyaAccessory).toHaveBeenCalledTimes(1);
+        expect(device.lan).toBe(gateway.connection);
+        expect(gateway.connection._connect).toHaveBeenCalledTimes(1);
+
+        connect(gateway);
+        gateway.connection.state = {'1': true};
+        gateway.connection.emit('change', {'1': true}, gateway.connection.state);
+        gateway.connection.emit('subdevice-change', 'aa', {'20': true});
+        expect(onChange.mock.calls).toEqual([[{'1': true}, {'1': true}]]);
+        expect(sub.state).toEqual({'20': true});
+
+        gateway.connection.update = jest.fn().mockReturnValue(true);
+        expect(device.update({'1': false})).toBe(true);
+        expect(gateway.connection.update).toHaveBeenCalledWith({'1': false});
+    });
+
+    test("the device entry fills in what the gateway entry doesn't set", () => {
+        const {gateway} = setup({ip: '', version: undefined}, {ip: '10.0.0.5', version: '3.4', dpPower: 13});
+        gateway.start();
+        expect(TuyaAccessory.mock.calls[0][0]).toMatchObject({
+            id: ID, key: '0123456789abcdef', name: 'Gateway', ip: '10.0.0.5', version: '3.4', dpPower: 13, isGateway: true
+        });
+    });
+});

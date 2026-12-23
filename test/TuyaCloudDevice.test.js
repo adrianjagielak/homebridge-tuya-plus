@@ -463,6 +463,27 @@ describe('TuyaCloudDevice', () => {
             }
         });
 
+        test('a gateway sub-device (cid, no key) treats the cloud as a fallback too', () => {
+            jest.useFakeTimers();
+            try {
+                const error = jest.spyOn(log, 'error');
+                const warn = jest.spyOn(log, 'warn');
+                let lanUp = true;
+                const dev = makeDevice(makeApi(), null, {cid: '01290e105e', isLanConnected: () => lanUp});
+
+                dev._onConnectFailure(new Error('permission deny (code 1106)'));
+                expect(warn).not.toHaveBeenCalled();
+
+                lanUp = false;
+                dev._onConnectFailure(new Error('permission deny (code 1106)'));
+                dev._reportWriteFailure('command failed');
+                expect(warn).toHaveBeenCalledTimes(2);
+                expect(error).not.toHaveBeenCalled();
+            } finally {
+                jest.useRealTimers();
+            }
+        });
+
         test('a device reachable over the LAN logs the fallback failure as harmless (debug, not warn)', () => {
             jest.useFakeTimers();
             try {

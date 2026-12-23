@@ -75,7 +75,7 @@
       "gateways": {
         "type": "array",
         "title": "Gateways (optional)",
-        "description": "Bluetooth mesh or Zigbee gateways whose sub-devices should be controlled over the LAN. A gateway isn't shown in HomeKit; its sub-devices are added under Devices with its ID and their CID. See the <a href='https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Gateway-Sub-Devices.md' target='_blank'>Gateway sub-devices</a> wiki page.",
+        "description": "Bluetooth mesh or Zigbee gateways whose sub-devices should be controlled over the LAN. Its sub-devices are added under Devices with its ID and their CID. The gateway itself isn't shown in HomeKit unless it's listed under Devices too. See the <a href='https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Gateway-Sub-Devices.md' target='_blank'>Gateway sub-devices</a> wiki page.",
         "items": {
           "type": "object",
           "properties": {
@@ -103,6 +103,11 @@
               "title": "Protocol version",
               "type": "string",
               "description": "Only needed with an IP address when the gateway isn't discovered."
+            },
+            "forceVersion": {
+              "title": "Force protocol version",
+              "type": "string",
+              "description": "Overrides the protocol version even when the gateway broadcasts a different one. Only set this if the gateway misbehaves with its auto-detected version."
             }
           }
         }

@@ -21,7 +21,8 @@ List the gateway under the top-level `gateways`, then add each sub-device under 
             "name": "Hub",                     // used in the log only
             "id": "bfd5ad19468c4c6af2xxxx",
             "key": "0123456789abcdef"
-            // "ip" and "version" only if the gateway can't be discovered
+            // "ip" and "version" only if the gateway can't be discovered;
+            // "forceVersion" only if its detected version misbehaves
         }
     ],
     "devices": [
@@ -41,7 +42,9 @@ List the gateway under the top-level `gateways`, then add each sub-device under 
 }
 ```
 
-Every device type works as a sub-device; pick the one that matches it and set its data points as for any other device. The gateway itself doesn't appear in HomeKit.
+Every device type works as a sub-device; pick the one that matches it and set its data points as for any other device.
+
+The gateway itself doesn't appear in HomeKit. If it has functions of its own that you want there (a siren or a night light, for example), add it under `devices` as well, with its own `type`, `id` and `key`. Both entries share one connection.
 
 ## How it works
 

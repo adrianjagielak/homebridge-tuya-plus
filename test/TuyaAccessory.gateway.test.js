@@ -117,6 +117,31 @@ describe('Gateway report routing', () => {
         expect(gateway.state).toEqual({'107': 'x'});
     });
 
+    test('protocol 3.1 reports are routed too', () => {
+        const gateway = makeGateway({version: '3.1'});
+        const onSub = jest.fn();
+        gateway.on('subdevice-change', onSub);
+        const packet = Buffer.concat([Buffer.alloc(16), Buffer.from(JSON.stringify({cid: CID, dps: {'20': true}})), Buffer.alloc(8)]);
+        packet.writeUInt32BE(0x55aa, 0);
+        packet.writeUInt32BE(10, 8);
+        packet.writeUInt32BE(packet.length - 16, 12);
+        packet.writeUInt32BE(0xaa55, packet.length - 4);
+        gateway._msgHandler_3_1({msg: packet}, jest.fn());
+        expect(onSub).toHaveBeenCalledWith(CID, {'20': true});
+        expect(gateway.state).toEqual({});
+    });
+
+    test('a Galaxy Link device keeps its group reports and still routes sub-devices', () => {
+        const gateway = makeGateway({lanGroup: {cid: '0058', mbid: 'c020'}});
+        const onSub = jest.fn();
+        gateway.on('subdevice-change', onSub);
+        receive(gateway, {cid: '0058', mbid: 'c020', ctype: 2, dps: {'1': true}});
+        receive(gateway, {cid: '0059', mbid: 'c020', ctype: 2, dps: {'1': false}});
+        receive(gateway, {cid: CID, dps: {'20': true}});
+        expect(gateway.state).toEqual({'1': true});
+        expect(onSub.mock.calls).toEqual([[CID, {'20': true}]]);
+    });
+
     test('ordinary devices keep merging reports, cid or not', () => {
         const device = makeGateway({isGateway: undefined});
         const onSub = jest.fn();
