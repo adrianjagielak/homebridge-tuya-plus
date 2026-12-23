@@ -72,6 +72,46 @@
           }
         }
       },
+      "gateways": {
+        "type": "array",
+        "title": "Gateways (optional)",
+        "description": "Bluetooth mesh or Zigbee gateways whose sub-devices should be controlled over the LAN. Its sub-devices are added under Devices with its ID and their CID. The gateway itself isn't shown in HomeKit unless it's listed under Devices too. See the <a href='https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Gateway-Sub-Devices.md' target='_blank'>Gateway sub-devices</a> wiki page.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "title": "Name",
+              "type": "string",
+              "description": "Used in the log only."
+            },
+            "id": {
+              "title": "Tuya ID",
+              "type": "string",
+              "required": true
+            },
+            "key": {
+              "title": "Tuya Key (local key)",
+              "type": "string",
+              "required": true
+            },
+            "ip": {
+              "title": "IP Address",
+              "type": "string",
+              "description": "Only needed if the gateway can't be discovered."
+            },
+            "version": {
+              "title": "Protocol version",
+              "type": "string",
+              "description": "Only needed with an IP address when the gateway isn't discovered."
+            },
+            "forceVersion": {
+              "title": "Force protocol version",
+              "type": "string",
+              "description": "Overrides the protocol version even when the gateway broadcasts a different one. Only set this if the gateway misbehaves with its auto-detected version."
+            }
+          }
+        }
+      },
       "devices": {
         "type": "array",
         "orderable": false,
@@ -229,6 +269,22 @@
               "type": "string",
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices].type !== 'null';"
+              }
+            },
+            "gatewayId": {
+              "title": "Gateway ID (sub-devices only)",
+              "type": "string",
+              "description": "For a Bluetooth mesh or Zigbee sub-device: the Tuya ID of its gateway, from the Gateways list. Leave the local key empty.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices].type !== 'null';"
+              }
+            },
+            "cid": {
+              "title": "Sub-device CID / node ID (sub-devices only)",
+              "type": "string",
+              "description": "The sub-device's node_id, e.g. from the Tuya IoT Platform API Explorer (Query Sub-Devices of the gateway).",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices].type !== 'null' && model.devices[arrayIndices].gatewayId;"
               }
             },
             "manufacturer": {
