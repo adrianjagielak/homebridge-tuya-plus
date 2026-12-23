@@ -34,6 +34,8 @@ function makeFanLight(state = {}, context = {}) {
     if (device.context.brightnessMax !== undefined) instance.brightnessMax = parseInt(device.context.brightnessMax);
     if (device.context.minWhiteColor !== undefined) instance.minWhiteColor = parseInt(device.context.minWhiteColor);
     if (device.context.maxWhiteColor !== undefined) instance.maxWhiteColor = parseInt(device.context.maxWhiteColor);
+    if (device.context.scaleWhiteColor !== undefined) instance.scaleWhiteColor = parseInt(device.context.scaleWhiteColor);
+    instance.invertColorTemp = instance._coerceBoolean(device.context.invertColorTemp, false);
 
     return result;
 }
@@ -375,6 +377,54 @@ describe('SimpleFanLightAccessory color temperature with a configured range', ()
         const { instance } = makeFanLight({}, { minWhiteColor: '154', maxWhiteColor: '370' });
         expect(instance.convertColorTempFromHomeKitToTuya(370)).toBe(0);
         expect(instance.convertColorTempFromTuyaToHomeKit(1000)).toBe(154);
+    });
+});
+
+// ---------------------------------------------------------------------------
+// scaleWhiteColor / invertColorTemp (e.g. PRISM+ Oasis: 0..100, 0 = coolest)
+// ---------------------------------------------------------------------------
+describe('SimpleFanLightAccessory color temperature with scaleWhiteColor / invertColorTemp', () => {
+    test('scaleWhiteColor maps the whole mired range onto a 0..100 DP', () => {
+        const { instance } = makeFanLight({}, { scaleWhiteColor: 100 });
+        expect(instance.convertColorTempFromTuyaToHomeKit(0)).toBe(370);
+        expect(instance.convertColorTempFromTuyaToHomeKit(100)).toBe(154);
+        expect(instance.convertColorTempFromTuyaToHomeKit(50)).toBe(262);
+        expect(instance.convertColorTempFromHomeKitToTuya(370)).toBe(0);
+        expect(instance.convertColorTempFromHomeKitToTuya(154)).toBe(100);
+    });
+
+    test('scaleWhiteColor clamps Tuya values above the configured scale', () => {
+        const { instance } = makeFanLight({}, { scaleWhiteColor: 100 });
+        expect(instance.convertColorTempFromTuyaToHomeKit(1000)).toBe(154);
+    });
+
+    test('invertColorTemp treats Tuya 0 as the coolest end', () => {
+        const { instance } = makeFanLight({}, { scaleWhiteColor: 100, invertColorTemp: true });
+        expect(instance.convertColorTempFromTuyaToHomeKit(0)).toBe(154);
+        expect(instance.convertColorTempFromTuyaToHomeKit(100)).toBe(370);
+        expect(instance.convertColorTempFromHomeKitToTuya(154)).toBe(0);
+        expect(instance.convertColorTempFromHomeKitToTuya(370)).toBe(100);
+    });
+
+    test('invertColorTemp works on the default 0..1000 scale and accepts string booleans', () => {
+        const { instance } = makeFanLight({}, { invertColorTemp: 'true' });
+        expect(instance.convertColorTempFromTuyaToHomeKit(0)).toBe(154);
+        expect(instance.convertColorTempFromHomeKitToTuya(370)).toBe(1000);
+    });
+
+    test('HomeKit -> Tuya -> HomeKit stays within the rounding of a 0..100 inverted scale', () => {
+        const { instance } = makeFanLight({}, { scaleWhiteColor: 100, invertColorTemp: true });
+        for (let hk = 154; hk <= 370; hk += 1) {
+            const back = instance.convertColorTempFromTuyaToHomeKit(instance.convertColorTempFromHomeKitToTuya(hk));
+            // One Tuya step is (370-154)/100 ≈ 2.2 mired, so rounding can move it by about half of that.
+            expect(Math.abs(back - hk)).toBeLessThanOrEqual(2);
+        }
+    });
+
+    test('setColorTemp writes the scaled, inverted value', () => {
+        const { instance, device } = makeFanLight({ '23': 50 }, { scaleWhiteColor: 100, invertColorTemp: true, useStrings: false });
+        instance.setColorTemp(370); // warm preset -> 100 on an inverted 0..100 DP
+        expect(device.update).toHaveBeenCalledWith({ '23': 100 });
     });
 });
 
