@@ -41,6 +41,8 @@ const CLASS_DEF = {
     contactsensor: require('../lib/ContactSensorAccessory'),
     smokesensor: require('../lib/SmokeSensorAccessory'),
     leaksensor: require('../lib/LeakSensorAccessory'),
+    irblaster: require('../lib/IRBlasterAccessory'),
+    irairconditioner: require('../lib/IRAirConditionerAccessory'),
 };
 
 const validCategoryValues = new Set(Object.values(Categories));

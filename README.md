@@ -79,6 +79,7 @@ Choose the `type` that matches your device. Each type links to its options and e
 | Device | `type` | In HomeKit |
 | --- | --- | --- |
 | Air conditioner | [`AirConditioner`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#air-conditioners) | Heat, cool and auto modes, target temperature, fan speed, swing, child lock |
+| Any air conditioner with an IR remote, through a Tuya IR blaster | [`IRAirConditioner`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/IR-Air-Conditioners.md) | Power, the cool/heat/auto, fan-only and dry modes, target temperature and fan speed, from codes learned from the remote; the blaster's temperature and humidity |
 | Heat convector or panel heater | [`Convector`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#heat-convectors) | Target temperature, low/high heat level, child lock; fan heaters can add more levels, Cool and Auto modes and oscillation |
 | Heater with a thermostat only | [`SimpleHeater`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#simple-heaters) | On/off, target and current temperature |
 | Fan regulator; ceiling, standing or tower fan | [`Fan`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#smart-fan-regulators-and-accessories) | Speed, direction, oscillation on one or two axes |
@@ -112,6 +113,7 @@ Choose the `type` that matches your device. Each type links to its options and e
 | Door or window contact sensor | [`ContactSensor`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Cloud-Sensors.md) | Open/closed and battery |
 | Smoke detector | [`SmokeSensor`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Cloud-Sensors.md) | Smoke alarm and battery |
 | Water leak or gas detector | [`LeakSensor`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Cloud-Sensors.md) | Leak alarm and battery |
+| Wi-Fi IR blaster with a temperature and humidity sensor (S06, S09) | [`IRBlaster`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/IR-Blasters.md) | Temperature and humidity |
 
 Contact, smoke and leak sensors also work through the [Tuya Cloud fallback](#tuya-cloud-fallback), which covers sensors behind a gateway (such as Zigbee sensors).
 
