@@ -491,6 +491,10 @@ These are switches that allow turning on and off, and dimming. Three distinct ty
 - `SimpleDimmer2` — identical to `SimpleDimmer`, but its brightness data-point is **fixed to DP `3`** (a `dpBrightness` value is ignored). Use it only if your dimmer reports brightness on DP `3` and `SimpleDimmer` doesn't work. `dpPower` (default `"1"`) is still configurable.
 - `WledDimmer` — a dimmer that can additionally drive a [WLED](https://kno.wled.ge/) controller (e.g. a Tuya-based relay/dimmer feeding power to a WLED strip). With none of the WLED options below configured, it behaves exactly like a `SimpleDimmer`.
 
+All three types accept:
+
+- `forcePowerWrite`: set to `true` if the dimmer ignores on/off from HomeKit while dimming still works. The plugin normally skips a power command when the dimmer already appears to be in that state; some dimmers don't report their power state reliably, so a needed command gets skipped. Default: `false`.
+
 The following options apply to `WledDimmer` only (they are ignored by `SimpleDimmer`):
 
 - `syncBrightnessToWled`: set to the WLED device IP (e.g. "192.168.1.50" or "192.168.1.50:80") to sync HomeKit brightness changes directly to WLED over HTTP, keeping the Tuya dimmer at 100%. This talks to the WLED controller directly on your **LAN**, independently of how the Tuya dimmer is reached — so if the Tuya dimmer is ever on the cloud fallback (because the LAN is down), the WLED sync is best-effort and may not go through until the LAN is back.
