@@ -488,6 +488,14 @@
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['RGBTWLight','RGBTWOutlet'].includes(model.devices[arrayIndices].type);"
               }
             },
+            "forcePowerWrite": {
+              "title": "Always Send Power Commands",
+              "type": "boolean",
+              "description": "Enable if the dimmer ignores on/off from HomeKit while dimming still works. Sends every power command, even when the dimmer already appears to be in that state.",
+              "condition": {
+                "functionBody": "return !!(model && model.devices && model.devices[arrayIndices] && ['SimpleDimmer', 'SimpleDimmer2', 'WledDimmer'].includes(model.devices[arrayIndices].type));"
+              }
+            },
             "minBrightness": {
               "type": "integer",
               "placeholder": "1",
