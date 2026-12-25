@@ -112,6 +112,7 @@ Choose the `type` that matches your device. Each type links to its options and e
 | Door or window contact sensor | [`ContactSensor`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Cloud-Sensors.md) | Open/closed and battery |
 | Smoke detector | [`SmokeSensor`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Cloud-Sensors.md) | Smoke alarm and battery |
 | Water leak or gas detector | [`LeakSensor`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Cloud-Sensors.md) | Leak alarm and battery |
+| Wi-Fi IR blaster with a temperature and humidity sensor (S06, S09) | [`IRBlaster`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/IR-Blasters.md) | Temperature and humidity |
 
 Contact, smoke and leak sensors also work through the [Tuya Cloud fallback](#tuya-cloud-fallback), which covers sensors behind a gateway (such as Zigbee sensors).
 
