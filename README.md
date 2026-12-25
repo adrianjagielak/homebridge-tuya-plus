@@ -79,6 +79,7 @@ Choose the `type` that matches your device. Each type links to its options and e
 | Device | `type` | In HomeKit |
 | --- | --- | --- |
 | Air conditioner | [`AirConditioner`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#air-conditioners) | Heat, cool and auto modes, target temperature, fan speed, swing, child lock |
+| Any air conditioner with an IR remote, through a Tuya IR blaster | [`IRAirConditioner`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/IR-Air-Conditioners.md) | Power, the cool/heat/auto, fan-only and dry modes, target temperature and fan speed, from codes learned from the remote; the blaster's temperature and humidity |
 | Heat convector or panel heater | [`Convector`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#heat-convectors) | Target temperature, low/high heat level, child lock; fan heaters can add more levels, Cool and Auto modes and oscillation |
 | Heater with a thermostat only | [`SimpleHeater`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#simple-heaters) | On/off, target and current temperature |
 | Fan regulator; ceiling, standing or tower fan | [`Fan`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#smart-fan-regulators-and-accessories) | Speed, direction, oscillation on one or two axes |

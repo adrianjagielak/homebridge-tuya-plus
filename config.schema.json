@@ -164,6 +164,10 @@
                   "enum": ["AirConditioner"]
                 },
                 {
+                  "title": "Air Conditioner via IR Blaster",
+                  "enum": ["IRAirConditioner"]
+                },
+                {
                   "title": "Heat Convector",
                   "enum": ["Convector"]
                 },
@@ -574,16 +578,39 @@
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner'].includes(model.devices[arrayIndices].type);"
               }
             },
+            "irCodesFile": {
+              "title": "IR codes file",
+              "type": "string",
+              "placeholder": "bedroom-ac.json",
+              "description": "The codes learned from the remote with tuya-lan-ir-learn. A relative path is read from the Homebridge storage directory, next to config.json. See the IR air conditioners wiki page.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['IRAirConditioner'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "noFanMode": {
+              "title": "Hide the fan-only mode (Fan tile)",
+              "type": "boolean",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['IRAirConditioner'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "noDryMode": {
+              "title": "Hide the dry mode (Dehumidifier tile)",
+              "type": "boolean",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['IRAirConditioner'].includes(model.devices[arrayIndices].type);"
+              }
+            },
             "noHeat": {
               "type": "boolean",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner', 'IRAirConditioner'].includes(model.devices[arrayIndices].type);"
               }
             },
             "noAuto": {
               "type": "boolean",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner', 'IRAirConditioner'].includes(model.devices[arrayIndices].type);"
               }
             },
             "cmdCool": {
@@ -696,7 +723,7 @@
               "title": "Current Humidity DP",
               "placeholder": "104",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier', 'IRBlaster'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier', 'IRBlaster', 'IRAirConditioner'].includes(model.devices[arrayIndices].type);"
               }
             },
             "dpFanSpeed": {
@@ -734,14 +761,14 @@
               "type": "integer",
               "placeholder": "15",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner','Convector', 'SimpleHeater'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner','Convector', 'SimpleHeater', 'IRAirConditioner'].includes(model.devices[arrayIndices].type);"
               }
             },
             "maxTemperature": {
               "type": "integer",
               "placeholder": "40",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner','Convector', 'SimpleHeater'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner','Convector', 'SimpleHeater', 'IRAirConditioner'].includes(model.devices[arrayIndices].type);"
               }
             },
             "minTemperatureSteps": {
@@ -770,7 +797,7 @@
               "title": "Current Temperature DP",
               "placeholder": "3",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector', 'SimpleHeater', 'Fan', 'FanLight', 'Dehumidifier', 'IRBlaster'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector', 'SimpleHeater', 'Fan', 'FanLight', 'Dehumidifier', 'IRBlaster', 'IRAirConditioner'].includes(model.devices[arrayIndices].type);"
               }
             },
             "dpLightOn": {
@@ -1042,7 +1069,7 @@
               "type": "integer",
               "placeholder": "1",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner', 'IRBlaster'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner', 'IRBlaster', 'IRAirConditioner'].includes(model.devices[arrayIndices].type);"
               }
             },
             "thresholdTemperatureDivisor": {
@@ -1405,7 +1432,7 @@
               "title": "No humidity sensor",
               "description": "Hide the blaster's humidity sensor, for models that only measure temperature.",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['IRBlaster'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['IRBlaster', 'IRAirConditioner'].includes(model.devices[arrayIndices].type);"
               }
             },
             "noBattery": {

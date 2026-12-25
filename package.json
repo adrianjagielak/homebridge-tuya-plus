@@ -12,7 +12,8 @@
     "tuya-lan": "./bin/cli.js",
     "tuya-lan-find": "./bin/cli-find.js",
     "tuya-lan-decode": "./bin/cli-decode.js",
-    "tuya-lan-group-find": "./bin/cli-group-find.js"
+    "tuya-lan-group-find": "./bin/cli-group-find.js",
+    "tuya-lan-ir-learn": "./bin/cli-ir-learn.js"
   },
   "repository": {
     "type": "git",
