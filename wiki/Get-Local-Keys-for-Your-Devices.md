@@ -72,6 +72,3 @@ Go to https://iot.tuya.com and click Sign Up
 * In the "Response" section, there should be a property called `local_key` which is your local key.
 
 ![localkey](https://user-images.githubusercontent.com/484912/204113337-81ebe3c3-5f3a-4854-a069-aa929bfb145d.png)
-
-## 7 - Video Tutorial
-* [YouTube](https://youtu.be/FpY-xsY-pZ8)
