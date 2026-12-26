@@ -1,5 +1,4 @@
-To get your device's ID/Key, please watch [this](https://www.youtube.com/watch?v=oq0JL_wicKg
-) video. 
+To get your device's ID and local key, follow [this guide](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Get-Local-Keys-for-Your-Devices.md). 
 
 
 
