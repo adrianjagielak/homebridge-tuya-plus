@@ -244,6 +244,15 @@ describe('IRAirConditionerAccessory — fan-only and dry modes', () => {
         expect(sent(device)).toEqual(['dry 24']);
     });
 
+    test('an off while the AC is believed off is still sent (it may have been turned on by the remote)', () => {
+        const {instance, device} = makeAc();
+        instance._setModeActive('cool', false);
+        instance._setModeActive('fan', false);
+        instance._setModeActive('dry', false);
+        jest.advanceTimersByTime(250);
+        expect(sent(device)).toEqual(['off']);
+    });
+
     test('turning off the active mode powers the AC off', () => {
         const {instance, accessory} = makeAc();
         instance._setModeActive('dry', true);
