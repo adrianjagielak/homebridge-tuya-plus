@@ -50,18 +50,57 @@ describe('DoorbellAccessory image fetch', () => {
     test('logs an unreachable image server instead of crashing', () => {
         const request = new EventEmitter();
         jest.spyOn(https, 'get').mockReturnValue(request);
-        const { log, ring } = register();
+        const { log, ring, rings } = register();
 
         ring('https://example.com/image.jpg');
 
         expect(() => request.emit('error', new Error('getaddrinfo ENOTFOUND example.com'))).not.toThrow();
+        expect(rings).toHaveBeenCalledTimes(1);
         expect(log.error).toHaveBeenCalledWith('Doorbell image fetch error:', 'getaddrinfo ENOTFOUND example.com');
     });
 
     test('logs an image URL that can not be requested instead of crashing', () => {
-        const { log, ring } = register();
+        const { log, ring, rings } = register();
         expect(() => ring('ftp://example.com/image.jpg')).not.toThrow();
         expect(log.error).toHaveBeenCalledTimes(1);
+        expect(rings).toHaveBeenCalledTimes(1);
+    });
+
+    test('rings without a picture when the server answers with an error', () => {
+        const response = Object.assign(new EventEmitter(), { statusCode: 403, resume: jest.fn() });
+        jest.spyOn(https, 'get').mockImplementation((_, onResponse) => {
+            onResponse(response);
+            return new EventEmitter();
+        });
+        const { log, ring, rings } = register();
+        ring('https://example.com/image.jpg');
+        expect(log.error).toHaveBeenCalledWith('Doorbell image fetch error:', 'HTTP 403');
+        expect(rings).toHaveBeenCalledTimes(1);
+    });
+
+    test('gives up on a server that never answers, and rings once', () => {
+        const request = new EventEmitter();
+        request.destroy = jest.fn(err => { request.emit('error', err); request.emit('error', err); });
+        const get = jest.spyOn(https, 'get').mockReturnValue(request);
+        const { ring, rings } = register();
+        ring('https://example.com/image.jpg');
+        expect(get.mock.calls[0][0].timeout).toBeGreaterThan(0);
+        expect(rings).not.toHaveBeenCalled();
+        request.emit('timeout');
+        expect(rings).toHaveBeenCalledTimes(1);
+    });
+
+    test('never shows the previous visitor for a ring without a picture', () => {
+        const request = new EventEmitter();
+        jest.spyOn(https, 'get').mockReturnValue(request);
+        const { delegate, ring } = register();
+        delegate.setCameraImage(Buffer.from('previous visitor'));
+        ring('https://example.com/image.jpg');
+        request.emit('error', new Error('offline'));
+
+        const callback = jest.fn();
+        delegate.handleSnapshotRequest({}, callback);
+        expect(callback).toHaveBeenCalledWith(expect.any(Error));
     });
 });
 
