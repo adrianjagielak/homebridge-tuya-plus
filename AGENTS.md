@@ -56,6 +56,11 @@ npm run lint    # ESLint (flat config in eslint.config.mjs)
 CI runs `npm test` and `npm run lint` on every pull request to `main`. Run both
 locally before you consider a change done.
 
+The plugin is [Certified by Homebridge](https://github.com/homebridge/plugins/blob/latest/CHECKS.md),
+and Homebridge checks every release again. `certification.yml` runs the same
+checks on the dev build of each push to `main`. If it is red, fix that before
+cutting a release.
+
 ## How an accessory works
 
 When adding or changing a device type, follow the existing pattern:
