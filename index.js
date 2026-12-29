@@ -668,15 +668,23 @@ class TuyaLan {
     ) {
       this.cachedAccessories.set(accessory.UUID, accessory);
       this._repairEnergyPermissions(accessory);
+      // HAP's camera controller owns these. No device state report updates them,
+      // so nothing would clear a fault again.
+      const cameraServiceUUIDs = [
+        Service.CameraRTPStreamManagement.UUID,
+        Service.Microphone.UUID,
+        Service.Speaker.UUID,
+      ];
       accessory.services.forEach((service) => {
         if (service.UUID === Service.AccessoryInformation.UUID) return;
+        if (cameraServiceUUIDs.includes(service.UUID)) return;
         service.characteristics.some((characteristic) => {
           if (
             !characteristic.props ||
             !Array.isArray(characteristic.props.perms) ||
             characteristic.props.perms.length !== 3 ||
             !(
-              characteristic.props.perms.includes(Perms.WRITE) &&
+              characteristic.props.perms.includes(Perms.PAIRED_WRITE) &&
               characteristic.props.perms.includes(Perms.NOTIFY)
             )
           )
