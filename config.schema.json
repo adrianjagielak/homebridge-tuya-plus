@@ -563,6 +563,25 @@
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['CustomMultiOutlet', 'CustomMultiLight'].includes(model.devices[arrayIndices].type);"
               }
             },
+            "lights": {
+              "type": "array",
+              "orderable": false,
+              "description": "The same list as outlets, under the name homebridge-tuya-community uses. Ignored when outlets has entries.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "dp": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "condition": {
+                "functionBody": "return !!(model.devices && model.devices[arrayIndices] && ['CustomMultiLight'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].lights && model.devices[arrayIndices].lights.length);"
+              }
+            },
             "noCool": {
               "type": "boolean",
               "condition": {
