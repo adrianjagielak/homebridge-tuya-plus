@@ -113,6 +113,8 @@ These are plugs with a single outlet that can only be turned on or off.
 ### Tunable White Light Bulbs
 These are light bulbs that let you control the brightness and tune the bulb's light from warm white to daylight white.
 
+Newer bulbs use the data points `20` (power), `22` (brightness) and `23` (color-temperature) with values up to `1000`. They are recognized automatically if none of these data points is in the config, so nothing has to be set for them.
+
 ```json5
 {
     "name": "My Tunable White Bulb",
@@ -150,6 +152,8 @@ These are light bulbs that let you control the brightness and tune the bulb's li
 
 ### White and Color Light Bulbs
 These are bulbs that can produce white light as well as colors and allow you to control the brightness. They also let you tune the color-temperature of the white light.
+
+Newer bulbs use the data points `20` (power), `21` (mode), `22` (brightness), `23` (color-temperature) and `24` (color) with values up to `1000`. They are recognized automatically if none of these data points is in the config, so nothing has to be set for them. `colorFunction` is `HSB` for them unless you set it.
 
 There are three kinds of color devices: (1) the most common ones use 14 characters to represent the color (`HEXHSB`), (2) others use 12 characters for the color (`HSB`), and (3) newer ones report a JSON object such as `{"h": 342, "s": 1000, "v": 1000}` (`JSON`). The `colorFunction` defaults to `HEXHSB` but can be overriden in the config block to properly use the second type. JSON colors are recognised automatically and, like `HSB`, default the brightness and white scales to 1000.
 
