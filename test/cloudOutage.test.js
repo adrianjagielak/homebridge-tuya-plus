@@ -658,7 +658,7 @@ describe.each([
     });
 
     test('an alarm is pushed to HomeKit when it is confirmed, not only when it is new', async () => {
-        const {api, messaging, main} = await setUp(report(safe));
+        const {api, messaging, main} = await setUp([...report(safe), ...battery]); // which stays unknown
         messaging.lose();
         let finishRead;
         api.getStatus.mockReturnValueOnce(new Promise(resolve => { finishRead = resolve; }));
