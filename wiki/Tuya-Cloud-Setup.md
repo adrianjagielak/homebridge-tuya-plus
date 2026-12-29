@@ -80,4 +80,4 @@ Some **custom data-points** (e.g. a gate/garage controller's open/close/stop) ar
 
 If a write fails on **both** endpoints, the data-point is genuinely **report-only** for that device (its Tuya product defines it that way), which only the manufacturer can change — there's no cloud workaround. Such devices still work normally over the **LAN**; only the cloud fallback can't drive them.
 
-The undocumented `debug.logCloudHttp` switch logs the full (credential-redacted) request/response for every cloud call if you want to see exactly what was sent and how the cloud replied.
+The undocumented `debug.logCloudHttp` switch logs the request and response of every cloud call if you want to see what was sent and how the cloud replied. Credentials and every field the plugin doesn't know to be harmless show up as `[hidden]`.

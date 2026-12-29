@@ -37,6 +37,7 @@ lib/
                     discovery, reconnection) for protocol versions 3.1-3.5+.
   TuyaDiscovery.js  UDP broadcast discovery of devices on the LAN.
   TuyaCloud*.js     Opt-in Tuya Cloud client (OpenAPI + MQTT realtime).
+  LogRedaction.js   Hides private values in everything the plugin logs.
 bin/              Standalone CLI helpers (tuya-lan*, key discovery/decode).
 test/             Jest unit tests; shared HAP mocks in test/support/mocks.js.
 scripts/          Maintenance scripts (e.g. PR-tag cleanup).
@@ -116,8 +117,15 @@ complaint. The bar for a non-debug line is high.
 - **Use the Homebridge logger** (`this.log` / `this.log.debug|info|warn|error`),
   never `console.*`, in plugin/runtime code. (The standalone `bin/` CLIs are the
   exception: their `console.*` is intentional user-facing output.)
-- **Logging must never throw and must never leak secrets** — don't dump a whole
-  config/props object (it carries the device's local `key`); log the id/name.
+- **Logging must never throw and must never show a private value**: users paste
+  their logs into public issues. Anything that comes from a device, from Tuya or
+  from the config, other than a device's name and id, goes through
+  `lib/LogRedaction.js` first: data points through `describeDps`/`describeDp`,
+  messages through `describeData`/`describePayload`, raw frames through
+  `describeFrame`, and errors through `describeError`/`describeStack` (they often
+  quote what they failed on). It shows what is known to be harmless and hides the
+  rest; to make a field readable, add it there. `test/logPrivacy.test.js` runs the
+  plugin on marked private values and checks every line.
 
 ## Backwards compatibility (read before changing behavior)
 
@@ -152,8 +160,8 @@ off-by-default flags read through `_debugConfig()` and coerced with
   exercised end-to-end without taking devices off the LAN (needs a configured
   `cloud` block to be useful).
 - `debug.logCloudHttp` — trace every Tuya Cloud HTTP request/response (method,
-  path, headers, body, status, response) at `debug`, with all credentials
-  (token, signature, password, access key/id, uid) redacted. Verbose and
+  path, headers, body, status, response) at `debug`. Every field that
+  `LogRedaction` doesn't know to be harmless is hidden. Verbose and
   per-request — keep it off in normal operation, and remember Homebridge
   debug logging must be on to see it.
 - `debug.logDebugAsInfo` — promote every `this.log.debug` line to `info` by

@@ -257,27 +257,6 @@ describe('TuyaCloudApi — HTTP trace (debug.logCloudHttp)', () => {
         expect(makeApi({logHttp: true}).logHttp).toBe(true);
     });
 
-    test('redaction masks credentials but keeps device data', () => {
-        const api = makeApi();
-        const redacted = api._redactForLog({
-            client_id: 'aid1234567890', access_token: 'tok_abcdef123456', sign: 'SIGNATUREVALUE', t: '1700', nonce: 'n-1',
-            result: {access_token: 'inner-token-xyz', refresh_token: 'refresh-xyz', uid: 'uid-1234567', online: true},
-            commands: [{code: 'switch_1', value: true}]
-        });
-
-        expect(redacted.client_id).not.toBe('aid1234567890');
-        expect(redacted.access_token).not.toBe('tok_abcdef123456');
-        expect(redacted.sign).not.toBe('SIGNATUREVALUE');
-        expect(redacted.result.access_token).not.toBe('inner-token-xyz');
-        expect(redacted.result.refresh_token).not.toBe('refresh-xyz');
-        expect(redacted.result.uid).not.toBe('uid-1234567');
-        // Non-secret fields and the actual device data-points pass through intact.
-        expect(redacted.t).toBe('1700');
-        expect(redacted.nonce).toBe('n-1');
-        expect(redacted.result.online).toBe(true);
-        expect(redacted.commands).toEqual([{code: 'switch_1', value: true}]);
-    });
-
     test('no trace is logged when the switch is off', () => {
         const log = makeLog();
         const api = makeApi({log});

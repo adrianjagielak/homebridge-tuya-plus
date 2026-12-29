@@ -66,6 +66,14 @@ describe('DoorbellAccessory image fetch', () => {
         expect(rings).toHaveBeenCalledTimes(1);
     });
 
+    // Whoever has the URL can see the visitor, and url.parse() quotes it.
+    test('keeps an invalid image URL out of the log', () => {
+        const { log, ring, rings } = register();
+        ring('https://example.com:port/image.jpg?signature=abc');
+        expect(log.error).toHaveBeenCalledWith('Doorbell image fetch error:', 'Invalid URL');
+        expect(rings).toHaveBeenCalledTimes(1);
+    });
+
     test('rings without a picture when the server answers with an error', () => {
         const response = Object.assign(new EventEmitter(), { statusCode: 403, resume: jest.fn() });
         jest.spyOn(https, 'get').mockImplementation((_, onResponse) => {
