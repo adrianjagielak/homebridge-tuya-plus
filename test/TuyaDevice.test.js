@@ -70,6 +70,96 @@ describe('TuyaDevice — connectivity', () => {
         cloud.emit('connect');
         expect(connects).toBe(1);
     });
+
+    test("'reachable' is emitted every time a backend connects", () => {
+        const dev = makeDevice();
+        const lan = fakeBackend();
+        const cloud = fakeBackend();
+        withBackends(dev, {lan, cloud});
+
+        let times = 0;
+        dev.on('reachable', () => times++);
+        lan.emit('connect');
+        cloud.emit('connect');
+        lan.emit('connect');
+        expect(times).toBe(3);
+    });
+});
+
+describe('TuyaDevice — reports', () => {
+    const setUp = () => {
+        const dev = makeDevice();
+        const lan = fakeBackend({connected: true, state: {'1': true}});
+        const cloud = fakeBackend({
+            connected: true,
+            state: {'switch_led': false, '1': false},
+            codeByDpId: {'1': 'switch_led'},
+            dpIdByCode: {'switch_led': '1'}
+        });
+        withBackends(dev, {lan, cloud});
+        const reports = [];
+        dev.on('report', dps => reports.push(dps));
+        return {dev, lan, cloud, reports};
+    };
+
+    test('are passed on under both the id and the code, even if nothing changed', () => {
+        const {lan, reports} = setUp();
+        lan.emit('report', {'1': true});
+        lan.emit('report', {'1': true});
+        expect(reports).toEqual([{'1': true, switch_led: true}, {'1': true, switch_led: true}]);
+    });
+
+    test('from the cloud only count for what the connected LAN does not know', () => {
+        const {lan, cloud, reports} = setUp();
+        cloud.emit('report', {'1': false, switch_led: false});
+        cloud.emit('report', {'1': false, switch_led: false, battery: 80});
+        expect(reports).toEqual([{battery: 80}]);
+
+        lan.connected = false;
+        cloud.emit('report', {'1': false, switch_led: false});
+        expect(reports).toHaveLength(2);
+    });
+
+    test('from a cloud that has lost the device do not count', () => {
+        const {lan, cloud, reports} = setUp();
+        lan.connected = false;
+        cloud.connected = false;
+        cloud.emit('report', {'1': false, switch_led: false});
+        expect(reports).toEqual([]);
+    });
+
+    test('from a read that began before the last report do not count', () => {
+        const {lan, cloud, reports} = setUp();
+        const before = Date.now() - 1000;
+        lan.emit('report', {'1': true});
+        lan.connected = false;
+        cloud.emit('report', {'1': false, switch_led: false, battery: 80}, before);
+        expect(reports).toEqual([{'1': true, switch_led: true}, {battery: 80}]);
+    });
+});
+
+describe('TuyaDevice — refresh', () => {
+    test('asks over the LAN while it is up, otherwise over the cloud if that can reach the device', async () => {
+        const dev = makeDevice();
+        const lan = fakeBackend({connected: true});
+        const cloud = fakeBackend({connected: true, _catchupOnce: jest.fn(), _readOnline: jest.fn().mockResolvedValue(true)});
+        withBackends(dev, {lan, cloud});
+
+        await dev.refresh();
+        expect(lan.update).toHaveBeenCalledWith(); // no data points: a state query
+        expect(cloud._catchupOnce).not.toHaveBeenCalled();
+
+        lan.connected = false;
+        await dev.refresh();
+        expect(lan.update).toHaveBeenCalledTimes(1);
+        expect(cloud._catchupOnce).toHaveBeenCalledTimes(1);
+
+        cloud._readOnline.mockResolvedValue(false);
+        await dev.refresh();
+        cloud.connected = false;
+        await dev.refresh();
+        expect(cloud._catchupOnce).toHaveBeenCalledTimes(1);
+    });
 });
 
 describe('TuyaDevice — pure LAN (no cloud) preserves legacy behaviour', () => {
