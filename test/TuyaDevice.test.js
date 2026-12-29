@@ -177,6 +177,15 @@ describe('TuyaDevice — pure LAN (no cloud) preserves legacy behaviour', () => 
         expect(dev.update({'1': true})).toBe(false);
     });
 
+    test('a command for a code without a known id is not taken for one that was sent', () => {
+        const dev = withBackends(makeDevice(), {lan: fakeBackend({connected: true})});
+        expect(dev.update({switch_1: true})).toBe(false);
+        expect(dev.lan.update).not.toHaveBeenCalled();
+
+        expect(dev.update({'1': true, countdown_1: 5})).toBe(true); // the LAN backend skips what it can't send
+        expect(dev.lan.update).toHaveBeenCalledWith({'1': true, countdown_1: 5});
+    });
+
     test('update is false when there is no transport at all', () => {
         const dev = makeDevice();
         expect(dev.update({'1': true})).toBe(false);
@@ -322,6 +331,21 @@ describe('TuyaDevice — writes with fallback', () => {
 
         await dev.update({'switch_led': true});
         expect(lan.update).toHaveBeenCalledWith({'1': true});
+    });
+
+    test('a code without a known id goes over the cloud, even if the LAN is up', async () => {
+        const dev = makeDevice();
+        const lan = fakeBackend({connected: true});
+        const cloud = fakeBackend({connected: true});
+        withBackends(dev, {lan, cloud});
+
+        await expect(dev.update({switch_1: true})).resolves.toBe(true);
+        expect(lan.update).not.toHaveBeenCalled();
+        expect(cloud.update).toHaveBeenCalledWith({switch_1: true});
+
+        cloud.connected = false;
+        await expect(dev.update({switch_1: true})).resolves.toBe(false);
+        expect(lan.update).not.toHaveBeenCalled();
     });
 
     test('update resolves false when nothing is reachable', async () => {

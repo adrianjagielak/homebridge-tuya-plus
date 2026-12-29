@@ -397,46 +397,34 @@ describe('getState (callback)', () => {
     });
 });
 
-describe('setMultiState (legacy callback)', () => {
-    test('invokes the callback without error on a successful write', () => {
-        const { instance } = make({ '1': false });
-        const cb = jest.fn();
-        instance.setMultiState({ '1': true }, cb);
-        expect(cb).toHaveBeenCalledWith(null);
+describe.each(['setMultiState', 'setMultiStateLegacy'])('%s (legacy callback)', method => {
+    const write = instance => new Promise(resolve => instance[method]({ '1': true }, resolve));
+
+    test('invokes the callback without error on a successful write', async () => {
+        const { instance, device } = make({ '1': false });
+        await expect(write(instance)).resolves.toBeNull();
+        expect(device.update).toHaveBeenCalledWith({ '1': true });
     });
 
-    test('invokes the callback with a comm-failure error when not connected', () => {
+    test('invokes the callback with a comm-failure error when not connected', async () => {
         const { instance, device } = make({ '1': false });
         device.connected = false;
-        const cb = jest.fn();
-        instance.setMultiState({ '1': true }, cb);
+        await expect(write(instance)).resolves.toBeInstanceOf(HAP.HapStatusError);
         expect(device.update).not.toHaveBeenCalled();
-        expect(cb).toHaveBeenCalledWith(expect.any(HAP.HapStatusError));
     });
 
-    test('invokes the callback with a comm-failure error when the write is not accepted', () => {
+    // A device with the cloud as a fallback answers later than one on the LAN.
+    test.each([['at once', false], ['later', Promise.resolve(false)]])('invokes the callback with a comm-failure error when the write is refused %s', async (_, answer) => {
         const { instance, device } = make({ '1': false });
-        device.update.mockReturnValue(false);
-        const cb = jest.fn();
-        instance.setMultiState({ '1': true }, cb);
-        expect(cb).toHaveBeenCalledWith(expect.any(HAP.HapStatusError));
+        device.update.mockReturnValue(answer);
+        await expect(write(instance)).resolves.toBeInstanceOf(HAP.HapStatusError);
     });
 
-    test('tolerates a missing callback when not connected', () => {
+    test('tolerates a missing callback', async () => {
         const { instance, device } = make({ '1': false });
         device.connected = false;
-        expect(() => instance.setMultiState({ '1': true })).not.toThrow();
-    });
-});
-
-describe('setMultiStateLegacy (legacy callback)', () => {
-    test('invokes the callback with a comm-failure error when not connected', () => {
-        const { instance, device } = make();
-        device.connected = false;
-        const cb = jest.fn();
-        instance.setMultiStateLegacy({ '1': true }, cb);
-        expect(device.update).not.toHaveBeenCalled();
-        expect(cb).toHaveBeenCalledWith(expect.any(HAP.HapStatusError));
+        expect(() => instance[method]({ '1': true })).not.toThrow();
+        await Promise.resolve();
     });
 });
 

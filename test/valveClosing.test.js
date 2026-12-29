@@ -913,6 +913,18 @@ describe('irrigationsystem: "off" at the end of a zone\'s run', () => {
         expect(char(InUse).value).toBe(1);
     });
 
+    test.each(['the zone', 'the whole system'])('turning on %s in HomeKit fails while the device is offline', async tile => {
+        const { lan, char, system } = await irrigation();
+        lan.disconnect();
+        const active = tile === 'the zone' ? char(Active) : system(Active);
+        await expect(active.write(1)).rejects.toEqual(expect.any(HAP.HapStatusError));
+
+        lan.reconnect();
+        await wait(5 * SECOND);
+        expect([char(Active).value, char(InUse).value, system(Active).value]).toEqual([0, 0, 0]);
+        expect(lan.commands).toEqual([]);
+    });
+
     test('turning an offline zone off in HomeKit is not forgotten either', async () => {
         const { lan, valves, char, system } = await running({ context: { defaultDuration: 0 } });
         lan.disconnect();
@@ -976,8 +988,8 @@ describe('irrigationsystem: "off" at the end of a zone\'s run', () => {
 
     test('the timer of an "on" that was never sent does not end a run started at the device', async () => {
         const { lan, valves, char } = await irrigation({ context: { defaultDuration: 600 } });
-        lan.disconnect();
         await char(Active).write(1);
+        lan.disconnect(); // before it was sent
         await wait(9 * MINUTE);
         valves.change({ 1: true });
         lan.reconnect();
@@ -989,8 +1001,8 @@ describe('irrigationsystem: "off" at the end of a zone\'s run', () => {
 
     test('a zone that never opened is not worth a warning', async () => {
         const { lan, char, log } = await irrigation();
-        lan.disconnect();
         await char(Active).write(1);
+        lan.disconnect(); // before it was sent
         await wait(60 * MINUTE);
 
         expect(char(Active).value).toBe(0);
@@ -1032,7 +1044,9 @@ describe('irrigationsystem: "off" at the end of a zone\'s run', () => {
         await wait(3 * SECOND);
         lan.disconnect();
         await wait(62 * SECOND);
-        await char(Active).write(1); // never sent
+        lan.reconnect();
+        await char(Active).write(1);
+        lan.disconnect(); // before it was sent
         await wait(90 * SECOND);
         lan.reconnect();
         lan.fault = 'swallows';
@@ -1212,8 +1226,8 @@ describe('irrigationsystem: "off" at the end of a zone\'s run', () => {
 
         test('a countdown is not written to a zone that only HomeKit takes for running', async () => {
             const { lan, valves, char } = await irrigation({ countdown: 5 });
-            lan.disconnect();
-            await char(Active).write(1); // never sent
+            await char(Active).write(1);
+            lan.disconnect(); // before it was sent
             await wait(5 * SECOND);
             valves.change({ 17: 0 });
             lan.reconnect();
