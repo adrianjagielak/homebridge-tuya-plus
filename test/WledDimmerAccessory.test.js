@@ -75,6 +75,17 @@ describe('WledDimmerAccessory ignoreBrightness', () => {
         expect(schedule).toHaveBeenCalled();
     });
 
+    test('a brightness DP that holds something else is not mirrored to WLED', () => {
+        const { instance, device } = makeDimmer(
+            { '1': true, '2': 'colour' },
+            { syncBrightnessToWled: '192.168.1.50' }
+        );
+        const schedule = jest.spyOn(instance, '_scheduleWledBrightness').mockImplementation(() => {});
+
+        changeHandler(device)({ '2': 'white' });
+        expect(schedule).not.toHaveBeenCalled();
+    });
+
     test('without WLED sync, ignoreBrightness keeps brightness local and warns once', () => {
         const { instance, device, platform } = makeDimmer(
             { '1': true, '2': 50 },

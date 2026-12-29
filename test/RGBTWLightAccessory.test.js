@@ -152,6 +152,16 @@ describe('RGBTWLightAccessory._setHueSaturation', () => {
         expect(calls.some(c => c['5'] !== undefined)).toBe(true);
     });
 
+    // Zero would turn the light dark.
+    test.each([undefined, 'white'])('keeps the brightness of the last color if its brightness is %s', async brightness => {
+        const { instance, device } = makeLight({ '2': 'white', '3': brightness, '5': '00000000b464b2' });
+        const p = instance.setHue(120);
+        jest.advanceTimersByTime(500);
+        await p;
+        const [{ '5': color }] = device.update.mock.calls.map(c => c[0]).filter(c => c['5']);
+        expect(color.slice(-2)).toBe('b3'); // 70%
+    });
+
     test('resolves both Promises when the timer fires', async () => {
         const { instance } = makeLight({ '2': 'colour', '5': '00000000b46464' });
         let hResolved = false, sResolved = false;

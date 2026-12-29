@@ -331,7 +331,7 @@ describe('TuyaCloudDevice', () => {
         dev._applyStatus([{code: 'switch_1', dp_id: 1, value: true}]);
         const changed = jest.fn();
         dev.on('change', changed);
-        dev._applyStatus([{code: 'switch_1'}]);
+        dev._applyStatus([{code: 'switch_1'}, {code: 'switch_1', value: null}, {'1': null}]);
         expect(dev.state).toEqual({switch_1: true, '1': true});
         expect(changed).not.toHaveBeenCalled();
     });
