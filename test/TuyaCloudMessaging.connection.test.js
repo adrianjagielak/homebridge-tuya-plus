@@ -95,6 +95,34 @@ describe('TuyaCloudMessaging — drops', () => {
         expect(messaging.connected).toBe(false);
     });
 
+    test('a report that overtakes the answer to the subscription is not lost', async () => {
+        const {messaging, events} = await startOnline();
+        const wasLost = [];
+        messaging.subscribeDevice('dev1', () => wasLost.push(messaging.lost));
+        latest().emit('close');
+        await jest.advanceTimersByTimeAsync(10000);
+
+        let acknowledge;
+        latest().subscribe.mockImplementationOnce((topic, callback) => { acknowledge = callback; });
+        latest().connected = true;
+        latest().emit('connect');
+        jest.spyOn(messaging, '_decrypt').mockReturnValue(JSON.stringify({devId: 'dev1', status: [{code: 'smoke_sensor_status', value: 'alarm'}]}));
+        latest().emit('message', 'topic', Buffer.from(JSON.stringify({protocol: 4, data: 'x'})));
+        expect(wasLost).toEqual([false]);
+        acknowledge(null);
+        expect(events).toEqual(['offline', 'online']);
+    });
+
+    test('a report that is still being processed after the connection closed does not end the outage', async () => {
+        const {messaging, events} = await startOnline();
+        latest().connected = false;
+        latest().emit('close');
+        latest().emit('message', 'topic', Buffer.from('{}'));
+        expect(messaging.connected).toBe(false);
+        await jest.advanceTimersByTimeAsync(10000);
+        expect(events).toEqual(['offline']);
+    });
+
     test('new credentials are requested during an outage, less and less often', async () => {
         const {api} = await startOnline();
         api.getMqttConfig.mockClear();

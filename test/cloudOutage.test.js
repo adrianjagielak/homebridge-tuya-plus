@@ -175,6 +175,21 @@ describe('a lost cloud connection', () => {
         expect(api.sendCommands).toHaveBeenCalledWith('dev1', [{code: 'stop', value: true}]);
     });
 
+    test('a gate whose position only comes as a report shows No Response until the next one', async () => {
+        const {device, messaging} = await makeDevice();
+        const {instance} = makeInstance(SimpleGarageDoorAccessory);
+        Object.assign(instance, {device, dpState: 'position'});
+        messaging.report([{code: 'position', value: 12}]);
+        expect(instance._reportDoorState(1)).toBe(1);
+        messaging.lose();
+        messaging.restore();
+        await settle();
+        expect(device.connected).toBe(true);
+        expect(() => instance._reportDoorState(1)).toThrow(HAP.HapStatusError);
+        messaging.report([{code: 'position', value: 12}]);
+        expect(instance._reportDoorState(1)).toBe(1);
+    });
+
     test('a command that fails is an error in HomeKit, but not another line in the log', async () => {
         const {device, api, messaging, log} = await makeDevice();
         const {instance} = makeInstance(SwitchAccessory);
@@ -676,6 +691,28 @@ describe('catching up after a gap in the stream', () => {
         finishRead(status(false));
         await settle();
         expect(device.connected).toBe(true);
+        expect(device.state.switch).toBe(true);
+    });
+
+    test.each([
+        ['new', () => {}],
+        ['known from a report', messaging => messaging.report(status(false))]
+    ])('a value that is %s and first read across a gap is read again', async (_, prepare) => {
+        const battery = [{code: 'battery_percentage', value: 80}];
+        const {device, api, messaging} = await makeDevice({api: makeApi(battery)});
+        prepare(messaging);
+        messaging.lose();
+        let finishRead;
+        api.getStatus.mockReturnValueOnce(new Promise(resolve => { finishRead = resolve; }));
+        messaging.restore();
+        await settle();
+        messaging.emit('online');
+        messaging.report(battery);
+        api.getStatus.mockRejectedValueOnce(new Error('timeout'));
+        api.getStatus.mockResolvedValue([...status(true), ...battery]);
+        finishRead([...status(false), ...battery]);
+        await jest.advanceTimersByTimeAsync(FIRST_RETRY * 3);
+        expect(device.canRead('switch')).toBe(true);
         expect(device.state.switch).toBe(true);
     });
 
