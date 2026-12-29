@@ -236,6 +236,10 @@
                   "enum": ["LeakSensor"]
                 },
                 {
+                  "title": "IR Blaster (temperature and humidity sensor)",
+                  "enum": ["IRBlaster"]
+                },
+                {
                   "title": "Garage Door",
                   "enum": ["GarageDoor"]
                 },
@@ -900,8 +904,9 @@
               "type": "integer",
               "title": "Current Humidity DP",
               "placeholder": "104",
+              "description": "IR blasters use 102 by default.",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier', 'IRBlaster'].includes(model.devices[arrayIndices].type);"
               }
             },
             "dpFanSpeed": {
@@ -1040,8 +1045,9 @@
               "type": "integer",
               "title": "Current Temperature DP",
               "placeholder": "3",
+              "description": "IR blasters use 101 by default.",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector', 'SimpleHeater', 'Fan', 'Dehumidifier', 'AirConditioner'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector', 'SimpleHeater', 'Fan', 'Dehumidifier', 'AirConditioner', 'IRBlaster'].includes(model.devices[arrayIndices].type);"
               }
             },
             "dpLightOn": {
@@ -1379,8 +1385,9 @@
             "currentTemperatureDivisor": {
               "type": "integer",
               "placeholder": "1",
+              "description": "IR blasters use 10 by default.",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner', 'IRBlaster'].includes(model.devices[arrayIndices].type);"
               }
             },
             "thresholdTemperatureDivisor": {
@@ -1811,6 +1818,14 @@
               "description": "Zone changes that happen within this window are merged into one Tuya command — useful for this kind of laggy, battery-powered device. The Home app updates optimistically, so this delay isn't visible in the UI.",
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['IrrigationSystem'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "noHumidity": {
+              "type": "boolean",
+              "title": "No humidity sensor",
+              "description": "Hide the blaster's humidity sensor, for models that only measure temperature.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['IRBlaster'].includes(model.devices[arrayIndices].type);"
               }
             },
             "noBattery": {

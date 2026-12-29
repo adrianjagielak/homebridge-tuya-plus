@@ -39,6 +39,7 @@ const PercentBlindsAccessory = require('./lib/PercentBlindsAccessory');
 const ContactSensorAccessory = require('./lib/ContactSensorAccessory');
 const SmokeSensorAccessory = require('./lib/SmokeSensorAccessory');
 const LeakSensorAccessory = require('./lib/LeakSensorAccessory');
+const IRBlasterAccessory = require('./lib/IRBlasterAccessory');
 
 const PLUGIN_NAME = 'homebridge-tuya-plus';
 // Must remain 'TuyaLan', the name homebridge-tuya registers. Homebridge hands a
@@ -92,6 +93,7 @@ const CLASS_DEF = {
   contactsensor: ContactSensorAccessory,
   smokesensor: SmokeSensorAccessory,
   leaksensor: LeakSensorAccessory,
+  irblaster: IRBlasterAccessory,
 };
 
 let Characteristic,

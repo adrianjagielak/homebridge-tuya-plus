@@ -39,6 +39,7 @@ If you are looking for verified configurations for your specific device, please 
 |Contact Sensor|`ContactSensor`|Door and window sensors <small>([instructions](Cloud-Sensors.md))</small>|
 |Smoke Sensor|`SmokeSensor`|Smoke detectors <small>([instructions](Cloud-Sensors.md))</small>|
 |Leak Sensor|`LeakSensor`|Water leak and gas detectors <small>([instructions](Cloud-Sensors.md))</small>|
+|IR Blaster|`IRBlaster`|The temperature and humidity sensor of Wi-Fi IR blasters <small>([instructions](IR-Blasters.md))</small>|
 
 
 
