@@ -88,6 +88,12 @@ describe('OilDiffuserAccessory mist speed', () => {
         return { instance, device };
     }
 
+    test.each([[3, 3], ['3', 3], [undefined, 2]])('maxSpeed %p gives the slider %p steps', (maxSpeed, steps) => {
+        const { instance } = register({ manufacturer: 'BelleLife', maxSpeed });
+        expect(instance.characteristicRotationSpeed.setProps)
+            .toHaveBeenCalledWith(expect.objectContaining({ maxValue: steps }));
+    });
+
     test.each([
         ['BelleLife', ['interval', 'small', 'large']],
         ['Geeni', ['2', '1']],
