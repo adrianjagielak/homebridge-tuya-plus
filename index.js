@@ -649,6 +649,7 @@ class TuyaLan {
       this._expectedUUIDs.includes(accessory.UUID)
     ) {
       this.cachedAccessories.set(accessory.UUID, accessory);
+      this._repairEnergyPermissions(accessory);
       accessory.services.forEach((service) => {
         if (service.UUID === Service.AccessoryInformation.UUID) return;
         service.characteristics.some((characteristic) => {
@@ -687,6 +688,23 @@ class TuyaLan {
         this.removeAccessory(accessory);
       }, 1000);
     }
+  }
+
+  // On Homebridge 2, versions up to 4.16.0 declared the energy characteristics
+  // with the removed Perms.READ, and the accessory cache kept the resulting null.
+  // Homebridge 2.5+ hides an accessory with such a permission from HomeKit, so
+  // it has to be corrected on the restored accessory as well.
+  _repairEnergyPermissions(accessory) {
+    const energyUUIDs = Object.values(this.EnergyCharacteristics).map(
+      (energyCharacteristic) => energyCharacteristic.UUID,
+    );
+    accessory.services.forEach((service) => {
+      service.characteristics
+        .filter((characteristic) => energyUUIDs.includes(characteristic.UUID))
+        .forEach((characteristic) =>
+          characteristic.setProps({ perms: [Perms.PAIRED_READ, Perms.NOTIFY] }),
+        );
+    });
   }
 
   addAccessory(device) {
