@@ -48,6 +48,18 @@ describe('index.js UUID seed constants', () => {
     });
 });
 
+// Homebridge finds a plugin's config block, and hands cached accessories over
+// from homebridge-tuya, by this name. Any other alias orphans both.
+describe('platform alias shared with homebridge-tuya', () => {
+    test("pluginAlias in config.schema.json is 'TuyaLan'", () => {
+        expect(require('../config.schema.json').pluginAlias).toBe('TuyaLan');
+    });
+
+    test("PLATFORM_NAME is 'TuyaLan'", () => {
+        expect(indexSource).toMatch(/const\s+PLATFORM_NAME\s*=\s*'TuyaLan'\s*;/);
+    });
+});
+
 describe('UUID stability against v3.4.0', () => {
     // Pinned outputs derived from `homebridge-tuya:<deviceId>` (the v3.4.0
     // seed). If any of these change, every existing user's HomeKit identity
