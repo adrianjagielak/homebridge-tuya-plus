@@ -508,21 +508,69 @@ describe('catching up after a gap in the stream', () => {
         expect(device.canRead('battery_percentage')).toBe(true);
     });
 
-    test('a device that reports after a long time offline is read again soon', async () => {
+    test('a device that reports after a long time offline is read again soon, every time', async () => {
         const battery = [{code: 'battery_percentage', value: 80}];
         const {device, api, messaging} = await makeDevice({api: makeApi([...status(false), ...battery])});
+        for (const value of [true, false]) {
+            api.getDeviceInfo.mockResolvedValue({online: false});
+            messaging.emit('online');
+            await jest.advanceTimersByTimeAsync(12 * 3600000);
+
+            api.getDeviceInfo.mockResolvedValue({online: true});
+            api.getStatus.mockResolvedValue([...status(value), ...battery]);
+            messaging.report(battery);
+            expect(device.canRead('battery_percentage')).toBe(true);
+            expect(device.canRead('switch')).toBe(false);
+            await jest.advanceTimersByTimeAsync(FIRST_RETRY);
+            expect(device.connected).toBe(true);
+            expect(device.state.switch).toBe(value);
+        }
+    });
+
+    test('a device that reports although Tuya lists it as offline is not asked about after every report', async () => {
+        const {device, api, messaging} = await makeDevice();
         api.getDeviceInfo.mockResolvedValue({online: false});
         messaging.emit('online');
-        await jest.advanceTimersByTimeAsync(12 * 3600000);
+        await settle();
+        api.getDeviceInfo.mockClear();
+        for (let minutes = 0; minutes < 360; minutes++) {
+            messaging.report(status(minutes % 2 === 0));
+            expect(device.canRead('switch')).toBe(true);
+            await jest.advanceTimersByTimeAsync(60000);
+        }
+        expect(api.getDeviceInfo.mock.calls.length).toBeLessThan(25);
+    });
 
+    test.each([
+        ['a report', messaging => messaging.report([{code: 'battery_percentage', value: 70}])],
+        ['the online lookup', () => {}]
+    ])('state from before a device was offline becomes unknown if it cannot be read once %s shows that it is back', async (_, report) => {
+        const {device, api, messaging} = await makeDevice({
+            api: Object.assign(makeApi([...status(false), {code: 'battery_percentage', value: 80}]), {getDeviceInfo: jest.fn().mockResolvedValue({online: false})})
+        });
         api.getDeviceInfo.mockResolvedValue({online: true});
-        api.getStatus.mockResolvedValue([...status(true), ...battery]);
-        messaging.report([{code: 'battery_percentage', value: 80}]);
-        expect(device.canRead('battery_percentage')).toBe(true);
+        api.getStatus.mockRejectedValue(new Error('timeout'));
+        report(messaging);
+        await jest.advanceTimersByTimeAsync(FIRST_RETRY + 30000);
         expect(device.canRead('switch')).toBe(false);
-        await jest.advanceTimersByTimeAsync(FIRST_RETRY);
-        expect(device.connected).toBe(true);
+
+        api.getStatus.mockResolvedValue(status(true));
+        await jest.advanceTimersByTimeAsync(60000);
+        expect(device.canRead('switch')).toBe(true);
         expect(device.state.switch).toBe(true);
+    });
+
+    test('a gap during the first read that works again does not cost another long wait', async () => {
+        const {device, api, messaging} = await makeDevice();
+        api.getStatus.mockRejectedValue(new Error('service unavailable'));
+        messaging.emit('online');
+        await jest.advanceTimersByTimeAsync(2 * 3600000);
+        api.getStatus.mockClear();
+        api.getStatus.mockImplementation(() => new Promise(resolve => setTimeout(() => resolve(status(false)), 1000)));
+        while (!api.getStatus.mock.calls.length) await jest.advanceTimersByTimeAsync(500);
+        messaging.emit('online');
+        await jest.advanceTimersByTimeAsync(2000 + FIRST_RETRY);
+        expect(device.connected).toBe(true);
     });
 
     test('a command that got through just before the device went offline shows once it is back', async () => {
