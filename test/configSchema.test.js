@@ -47,7 +47,7 @@ const classDef = fs.readFileSync(join(ROOT, 'index.js'), 'utf8').match(/const CL
 const matches = (text, pattern) => [...new Set([...text.matchAll(pattern)].map(match => match[1]))];
 
 // The Homebridge UI runs these conditions as code. The tests compare their text
-// instead, because Homebridge's plugin checks flag any code that runs text as code.
+// instead, because Homebridge's plugin checks flag the Function constructor.
 const deviceCondition = check => `return model.devices && model.devices[arrayIndices] && ${check};`;
 
 // In the code but never documented, so not offered.
