@@ -129,6 +129,18 @@ describe('a newer RGBTWLight', () => {
         expect(values('On', 'Hue', 'Saturation', 'Brightness')).toEqual([true, 52, 100, 100]);
     });
 
+    test('stays on in HomeKit if it reports its mode before it confirms that it was turned on', async () => {
+        const { report, get } = start('RGBTWLight', { dpPower: 20, dpMode: 21, dpBrightness: 22, dpColorTemperature: 23, dpColor: 24 });
+        report({ 20: false, 22: 500 });
+        await get('On').write(true);
+        const { changes } = get('On');
+        changes.length = 0;
+        report({ 21: 'white' });
+        report({ 20: true });
+        expect(changes).toEqual([]);
+        expect(get('On').value).toBe(true);
+    });
+
     test('shows white in HomeKit once it is clear that it is not in color mode', () => {
         const { report, values } = start('RGBTWLight', {}, { Hue: 240, Saturation: 80 });
         inPieces(WHITE, [20, 22, 23, 24, 21]).forEach(args => report(...args));
