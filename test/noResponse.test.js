@@ -222,6 +222,77 @@ describe.each(DEVICES)('%s %j', (type, options, state) => {
     });
 });
 
+// HAP logs a warning with a stack trace for a value that is undefined, every time.
+describe.each(DEVICES)('%s %j', (type, options, state) => {
+    const others = { 250: 1 };
+
+    test.each([
+        ['has reported everything', [[state]]],
+        ['is out of reach', [[{}, false]]],
+        ['does not answer with its state', [[{}]]],
+        ['reports other data points than expected', [[others]]],
+        ['reports its data points one by one', [[{}], ...Object.keys(state).map(dp => [{ [dp]: state[dp] }])]],
+        ['reports its data points one by one, the last one first', [[others], ...Object.keys(state).reverse().map(dp => [{ [dp]: state[dp] }])]],
+    ])('gives HomeKit no missing value when the device %s', async (_, reports) => {
+        for (const homebridge of [startDevice({ type, ...options }), restart({ type, ...options }, state)]) {
+            const check = when => {
+                const missing = characteristicsOf(homebridge).filter(([, { warnings }]) => warnings.length);
+                expect([when, missing.map(([name, { warnings }]) => [name, warnings])]).toEqual([when, []]);
+            };
+            for (const [changes, connected] of reports) {
+                homebridge.report(changes, connected);
+                check(`updating ${JSON.stringify(changes)}`);
+                await outcomes(characteristicsOf(homebridge, isReadable), read);
+                check(`reading after ${JSON.stringify(changes)}`);
+            }
+        }
+    });
+});
+
+describe('a value the device has not reported', () => {
+    test('does not switch an outlet off in HomeKit that is out of reach after a restart', async () => {
+        const homebridge = restart({ type: 'Outlet' }, { 1: true });
+        const on = homebridge.get(Service.Outlet, 'On');
+        homebridge.report({}, false);
+        expect([on.value, on.changes]).toEqual([true, []]);
+        await expect(on.read()).rejects.toEqual(NO_RESPONSE);
+
+        homebridge.report({ 1: true });
+        await expect(on.read()).resolves.toBe(true);
+        homebridge.report({ 1: false });
+        expect(on.changes).toEqual([[true, false]]);
+    });
+
+    test('leaves a device usable that does not answer when it is asked for its state', async () => {
+        const homebridge = startDevice({ type: 'Outlet' });
+        const on = homebridge.get(Service.Outlet, 'On');
+        homebridge.report({});
+        await expect(on.read()).resolves.toBe(false);
+        await on.write(true);
+        expect(homebridge.device.update).toHaveBeenCalledWith({ 1: true });
+        expect(homebridge.log.warn).not.toHaveBeenCalled();
+    });
+
+    test('is logged once, with the data points there are', async () => {
+        const homebridge = startDevice({ type: 'Outlet' });
+        const on = homebridge.get(Service.Outlet, 'On');
+        homebridge.report({ 20: false, 22: 1000, switch_led: false });
+        expect(homebridge.log.warn).not.toHaveBeenCalled(); // the rest may be on its way
+
+        for (let i = 0; i < 3; i++) await expect(on.read()).resolves.toBe(false);
+        expect(homebridge.log.warn.mock.calls).toEqual([[expect.stringMatching(/^Device: .*"On".* 20, 22\.$/)]]);
+    });
+
+    test('a garage door keeps its state when it reports one that is unknown', async () => {
+        const homebridge = startDevice({ type: 'GarageDoor', manufacturer: 'Kogan' });
+        const current = homebridge.get(Service.GarageDoorOpener, 'CurrentDoorState');
+        homebridge.report({ 102: 'closed' });
+        homebridge.report({ 102: 'confused' });
+        await expect(current.read()).resolves.toBe(1);
+        expect([current.changes, current.warnings]).toEqual([[[0, 1]], []]);
+    });
+});
+
 describe('until the first report', () => {
     test('names and other things that say what an accessory is can be read, but not changed', async () => {
         const zones = { type: 'IrrigationSystem', valves: [{ dp: 1, name: 'Lawn' }, { dp: 2, name: 'Beds' }] };

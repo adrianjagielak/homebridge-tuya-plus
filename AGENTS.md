@@ -67,7 +67,9 @@ When adding or changing a device type, follow the existing pattern:
    which runs once the device reports its first state.
 4. Read/write device data points (DPs) via the `BaseAccessory` helpers
    (`getState`/`setState`/`setMultiState` and their `*Async` variants) rather
-   than poking `this.device` directly.
+   than poking `this.device` directly. Set up a characteristic that shows a DP as
+   it is with `_showValue`: any DP can be missing, and HAP logs a warning with a
+   stack trace for `undefined` and shows "off".
 5. Register the type in `CLASS_DEF` in `index.js`.
 6. Add the device's config options to `config.schema.json` so they appear in the
    Homebridge UI.

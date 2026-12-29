@@ -127,6 +127,7 @@ class FakeCharacteristic extends EventEmitter {
         Object.assign(this, { UUID: type.UUID, type, displayName: name || type.UUID, props: { perms: [...perms] }, value });
         this.statusCode = 0; // of the last request or update
         this.changes = []; // what HomeKit is told about, as [oldValue, newValue]
+        this.warnings = []; // values that HAP logs a warning for, with a stack trace
         this.updates = 0;
     }
 
@@ -180,9 +181,17 @@ class FakeCharacteristic extends EventEmitter {
         this.statusCode = error.hapStatus || HAP.HAPStatus.SERVICE_COMMUNICATION_FAILURE;
     }
 
+    // HAP warns about a missing or broken value. It makes "off" out of it if the
+    // characteristic is a boolean, and keeps the old value otherwise.
+    _validate(value) {
+        if (value !== undefined && !Number.isNaN(value)) return value;
+        this.warnings.push(value);
+        return typeof this.value === 'boolean' && value === undefined ? false : this.value;
+    }
+
     _store(newValue, isChange = true) {
         const oldValue = this.value;
-        if (newValue === undefined) newValue = oldValue; // HAP warns about it and keeps the old one
+        newValue = this._validate(newValue);
         this.statusCode = 0;
         this.value = newValue;
         if (newValue !== oldValue) this.changes.push([oldValue, newValue]);
