@@ -12,7 +12,7 @@ Your device may have different data points/commands than the plugin is defaulted
 
 ## Can't get device keys.
 
-Tuya has updated their SDK to prevent the MITM method used to extract deviceID and keys. A guide is being compiled to fix this issue. Alternatively a website is being updated to add support for the old Tuya apps, to keep this method going. [First appeared](https://github.com/iRayanKhan/homebridge-tuya-platform/issues/13)
+Current Tuya apps encrypt their traffic, so capturing the keys with `tuya-lan-find` no longer works with them. Get the device IDs and keys from Tuya's IoT platform instead: see [Get Local Keys for Your Devices](Get-Local-Keys-for-Your-Devices.md). [First appeared](https://github.com/iRayanKhan/homebridge-tuya-platform/issues/13)
 
 ## How to install the beta?
 
