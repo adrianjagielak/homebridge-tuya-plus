@@ -21,8 +21,8 @@ const settle = () => jest.advanceTimersByTimeAsync(0);
 function makeMessaging() {
     const messaging = Object.assign(new EventEmitter(), {lost: false, connected: true, subscribeDevice: jest.fn()});
     messaging.report = status => messaging.subscribeDevice.mock.calls[0][1](status);
-    messaging.lose = () => { messaging.lost = true; messaging.emit('offline'); };
-    messaging.restore = () => { messaging.lost = false; messaging.emit('online'); };
+    messaging.lose = () => { messaging.connected = false; messaging.lost = true; messaging.emit('offline'); };
+    messaging.restore = () => { messaging.connected = true; messaging.lost = false; messaging.emit('online'); };
     return messaging;
 }
 
@@ -149,8 +149,9 @@ describe('a lost cloud connection', () => {
         expect(api.sendCommands).not.toHaveBeenCalled();
     });
 
-    test('a command is judged by what the API says meanwhile', async () => {
+    test.each([false, true])('a command is judged by what the API says meanwhile (reports over MQTT otherwise: %p)', async hasReported => {
         const {device, api, messaging} = await makeDevice();
+        if (hasReported) messaging.report(status(false));
         const {instance} = makeInstance(SwitchAccessory);
         instance.device = device;
         api.sendCommands.mockImplementation(async (id, [{value}]) => { api.getStatus.mockResolvedValue(status(value)); });
@@ -245,6 +246,34 @@ describe('a lost cloud connection', () => {
     });
 });
 
+test('the data-point map is known before the slower online lookup', async () => {
+    const api = makeApi([]);
+    api.getShadowProperties = jest.fn().mockResolvedValue([{code: 'switch', dp_id: 1, value: false}]);
+    api.getDeviceInfo.mockReturnValue(new Promise(() => {}));
+    const {device} = await makeDevice({api, key: '0123456789abcdef'});
+    attachLan(device, {'1': true});
+    expect(device.state).toEqual({'1': true, switch: true});
+});
+
+test('a leak sensor does not report "no leak" while one of its readings is unknown', async () => {
+    const water = [{code: 'watersensor_state', value: 'normal'}];
+    const {device, api, messaging} = await makeDevice({api: makeApi([{code: 'gas_sensor_status', value: 'normal'}, ...water]), connect: false});
+    const accessory = makeMockAccessory();
+    const find = mockServicesByType(accessory, [HAP.Service.LeakSensor]);
+    new LeakSensorAccessory(makeMockPlatform(), accessory, device, false);
+    await settle();
+    const read = () => find(HAP.Service.LeakSensor, HAP.Characteristic.LeakDetected).get();
+    await expect(read()).resolves.toBe(0);
+
+    messaging.lose();
+    api.getStatus.mockResolvedValue(water);
+    messaging.restore();
+    await settle();
+    await expect(read()).rejects.toMatchObject({hapStatus: -70402});
+    messaging.report([{code: 'watersensor_state', value: 'alarm'}]);
+    await expect(read()).resolves.toBe(1);
+});
+
 describe('catching up after a gap in the stream', () => {
     test('a failed read is retried, and the device stays unreachable until one works', async () => {
         const {device, api, messaging} = await makeDevice();
@@ -285,10 +314,31 @@ describe('catching up after a gap in the stream', () => {
             await jest.advanceTimersByTimeAsync(interval * 1000);
         }
         expect(device.connected).toBe(false);
-        expect(api.getStatus.mock.calls.length).toBeLessThan(6);
+        expect(api.getStatus.mock.calls.length).toBeLessThan(8);
 
         api.getStatus.mockResolvedValue(status(true));
-        await jest.advanceTimersByTimeAsync(60000);
+        await jest.advanceTimersByTimeAsync(120000);
+        expect(device.connected).toBe(true);
+    });
+
+    test('a stream that keeps dropping does not hold up the retry of a failed read', async () => {
+        const {device, api, messaging} = await makeDevice();
+        api.getStatus.mockRejectedValueOnce(new Error('timeout'));
+        for (let seconds = 0; seconds < 120; seconds += 4) {
+            messaging.emit('online');
+            await jest.advanceTimersByTimeAsync(4000);
+        }
+        expect(device.connected).toBe(true);
+    });
+
+    test('a device is back soon after the API is, even if that took an hour', async () => {
+        const {device, api, messaging} = await makeDevice();
+        api.getStatus.mockRejectedValue(new Error('service unavailable'));
+        messaging.emit('online');
+        await jest.advanceTimersByTimeAsync(3600000);
+        expect(device.connected).toBe(false);
+        api.getStatus.mockResolvedValue(status(false));
+        await jest.advanceTimersByTimeAsync(15 * 60000);
         expect(device.connected).toBe(true);
     });
 
@@ -458,6 +508,35 @@ describe('catching up after a gap in the stream', () => {
         expect(device.canRead('battery_percentage')).toBe(true);
     });
 
+    test('a device that reports after a long time offline is read again soon', async () => {
+        const battery = [{code: 'battery_percentage', value: 80}];
+        const {device, api, messaging} = await makeDevice({api: makeApi([...status(false), ...battery])});
+        api.getDeviceInfo.mockResolvedValue({online: false});
+        messaging.emit('online');
+        await jest.advanceTimersByTimeAsync(12 * 3600000);
+
+        api.getDeviceInfo.mockResolvedValue({online: true});
+        api.getStatus.mockResolvedValue([...status(true), ...battery]);
+        messaging.report([{code: 'battery_percentage', value: 80}]);
+        expect(device.canRead('battery_percentage')).toBe(true);
+        expect(device.canRead('switch')).toBe(false);
+        await jest.advanceTimersByTimeAsync(FIRST_RETRY);
+        expect(device.connected).toBe(true);
+        expect(device.state.switch).toBe(true);
+    });
+
+    test('a command that got through just before the device went offline shows once it is back', async () => {
+        const {device, api, messaging} = await makeDevice({api: makeApi([...status(false), {code: 'battery_percentage', value: 80}])});
+        await device.update({switch: true});
+        api.getStatus.mockResolvedValue(status(true)); // without the battery level
+        api.getDeviceInfo.mockResolvedValueOnce({online: false});
+        messaging.emit('online');
+        await jest.advanceTimersByTimeAsync(2000); // the read after a command
+        await jest.advanceTimersByTimeAsync(FIRST_RETRY);
+        expect(device.canRead('switch')).toBe(true);
+        expect(device.state.switch).toBe(true);
+    });
+
     test('an empty report does not prove that a device is online', async () => {
         const {device, api, messaging} = await makeDevice();
         api.getDeviceInfo.mockResolvedValue({online: false});
@@ -595,8 +674,10 @@ describe('catching up after a gap in the stream', () => {
         api.getDeviceInfo.mockResolvedValue({online: false});
         const {device} = await makeDevice({api, key: '0123456789abcdef'});
         api.getDeviceInfo.mockClear();
+        api.getStatus.mockClear();
         await jest.advanceTimersByTimeAsync(24 * 3600000);
         expect(api.getDeviceInfo.mock.calls.length).toBeLessThan(60);
+        expect(api.getStatus).not.toHaveBeenCalled();
 
         const lan = attachLan(device, {'1': true});
         api.getDeviceInfo.mockClear();
