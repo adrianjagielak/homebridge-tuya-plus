@@ -69,8 +69,8 @@ describe('data points', () => {
         const redacted = {'5': '[hidden]', unlock_password: '[hidden]', '10': '[hidden]', gps_lat: '[hidden]', '6': 99, battery_percentage: 99};
         const codeByDpId = {'5': 'unlock_password', '10': 'gps_lat', '6': 'battery_percentage'};
         expect(redactDps(state)).toEqual(redacted);
-        expect(redactDps(state, {cloud: {codeByDpId}, lan: {connected: true}})).toEqual(redacted);
-        expect(redactDps({'5': 1234, '6': 99}, {cloud: {codeByDpId}, lan: {connected: true}})).toEqual({'5': '[hidden]', '6': 99});
+        expect(redactDps(state, {cloud: {codeByDpId}})).toEqual(redacted);
+        expect(redactDps({'5': 1234, '6': 99}, {cloud: {codeByDpId}, lan: {connected: true, state: {'5': 1234, '6': 99}}})).toEqual({'5': '[hidden]', '6': 99});
         expect(describeDp(1234, '5', {cloud: {codeByDpId}})).toBe('"[hidden]"');
         // An unrelated data point that happens to have the same value.
         expect(redactDps({'5': 99, unlock_password: 99, '6': 99, battery_percentage: 99}, {cloud: {codeByDpId}}))
@@ -81,8 +81,10 @@ describe('data points', () => {
         const dps = {'1': true, '2': 'white', '5': 471199};
         const redacted = {'1': true, '2': '[hidden, 5 characters]', '5': '[hidden]'};
         expect(redactDps(dps, {context: {type: 'Outlet'}})).toEqual(dps);
-        expect(redactDps(dps, {context: {type: 'Outlet'}, cloud: {codeByDpId: {}}, lan: {connected: true}})).toEqual(dps);
+        expect(redactDps(dps, {context: {type: 'Outlet'}, cloud: {codeByDpId: {}}, lan: {connected: true, state: dps}})).toEqual(dps);
         expect(redactDps(dps, {context: {type: 'Outlet'}, cloud: {codeByDpId: {}}, lan: null})).toEqual(redacted);
+        // The LAN is up, but it isn't what reported them.
+        expect(redactDps(dps, {context: {type: 'Outlet'}, cloud: {codeByDpId: {}}, lan: {connected: true, state: {'1': true, '5': 3}}})).toEqual(redacted);
         expect(redactDps(dps, {context: {type: 'Doorbell'}})).toEqual(redacted);
     });
 
@@ -164,8 +166,9 @@ describe('text from outside the plugin', () => {
         ['connect ECONNREFUSED 2606:4700::6810:1:443 - Local (2001:db8:1:2:3:4:5:6:51234)', 'connect ECONNREFUSED [hidden address] - Local ([hidden address])'],
         ['mapped ::ffff:203.0.113.7', 'mapped ::ffff:[hidden address]'],
         ['your ip:2001:db8::1 is blocked', 'your ip:[hidden address] is blocked'],
-        ['invalid username: ashley77, password=Sky!23, retry=3', 'invalid username: [hidden], password=[hidden], retry=3'],
+        ['invalid username: ashley77, password=Sky!23, retry=3', 'invalid username: [hidden] password=[hidden] retry=3'],
         ['invalid parameter: local_key=QZ!7v0*bm$19#t^k', 'invalid parameter: local_key=[hidden]'],
+        ['invalid parameter: local_key=&Z!7v,*bm$;9#t^k (code 1100)', 'invalid parameter: local_key=[hidden] (code 1100)'],
         ['uid: \'a b\' is unknown', 'uid: [hidden] is unknown'],
         ['invalid parameter: {"owner_id":12345678,"local_key":"k:/P%3Z"} for 203.0.113.7', 'invalid parameter: {"owner_id":"[hidden]","local_key":"[hidden]"} for [hidden address]'],
         ['invalid command: [{"code":"unlock_password","value":471199}]', 'invalid command: [{"code":"unlock_password","value":"[hidden]"}]'],
@@ -227,7 +230,7 @@ describe('what a device or server sent instead of the expected JSON', () => {
     });
 
     test('JSON follows the message rules', () => {
-        expect(describePayload(Buffer.from('{"devId":"dev","key":"k","dps":{"1":true}}'))).toBe('{"devId":"dev","key":"[hidden]","dps":{"1":true}}');
+        expect(describePayload(Buffer.from('{"devId":"dev","key":"k","dps":{"1":true,"5":471199}}'))).toBe('{"devId":"dev","key":"[hidden]","dps":{"1":true,"5":"[hidden]"}}');
         expect(describePayload({dps: {'154': 'https://a.b/c?d'}})).toBe('{"dps":{"154":"[hidden, 15 characters]"}}');
     });
 

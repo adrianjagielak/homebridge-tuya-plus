@@ -267,7 +267,8 @@ describe('the Tuya Cloud', () => {
     const PROPERTIES = [
         { code: 'switch_1', dp_id: 1, value: true },
         { code: 'unlock_password', dp_id: 5, value: Number(PRIVATE.doorCode) },
-        { code: 'doorbell_pic', dp_id: 154, value: PRIVATE.pictureUrlBase64 }
+        { code: 'doorbell_pic', dp_id: 154, value: PRIVATE.pictureUrlBase64 },
+        { dpId: 6, value: Number(PRIVATE.doorCode) }
     ];
     const RESULTS = {
         'authorized-login': { access_token: PRIVATE.token, refresh_token: PRIVATE.refreshToken, uid: PRIVATE.uid, expire_time: 7200 },
@@ -380,6 +381,7 @@ describe('the Tuya Cloud', () => {
         await device.update({ doorbell_pic: PICTURE_URL });
         device.stop();
 
+        expect(lines.join('\n')).toContain('switch_1(dp 1)=true');
         ['data-points →', 'initial state (cloud)', 'realtime update for', 'state changed (cloud)', 'handler error', 'Tuya Cloud rejected']
             .forEach(text => expect(lines.some(line => line.includes(text))).toBe(true));
         expect(lines.join('\n')).not.toContain(String(Number(PRIVATE.doorCode) + 1));
