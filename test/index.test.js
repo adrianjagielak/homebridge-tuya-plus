@@ -352,6 +352,30 @@ describe('TuyaLan — duplicate device ids', () => {
     });
 });
 
+describe('TuyaLan — spaces around a device id', () => {
+    const PlatformAccessory = function(UUID) { this.UUID = UUID; this.services = []; };
+
+    test.each([
+        ['before', ' bf11111111111111', {}, 'uuid:homebridge-tuya:bf11111111111111'],
+        ['after', 'bf11111111111111 ', {}, 'uuid:homebridge-tuya:bf11111111111111'],
+        ['before a fake device\'s', ' bf11111111111111', {fake: true}, 'uuid:homebridge-tuya:fake:bf11111111111111'],
+    ])('a space %s id keeps the cached accessory', (_, id, extra, uuid) => {
+        let cls;
+        factory({platformAccessory: PlatformAccessory, hap: makeHap(), registerPlatform: (n, p, c) => { cls = c; }});
+        const platform = new cls(makeLog(), {devices: [SW({id, ...extra})]}, makeApi());
+        platform.addAccessory = jest.fn();
+        const cached = new PlatformAccessory(uuid);
+
+        platform.configureAccessory(cached);
+        platform.discoverDevices();
+        jest.advanceTimersByTime(1000); // unexpected accessories are removed after a second
+
+        expect(platform.addAccessory.mock.calls[0][0].context.UUID).toBe(uuid);
+        expect(platform.cachedAccessories.get(uuid)).toBe(cached);
+        expect(platform.api.unregisterPlatformAccessories).not.toHaveBeenCalled();
+    });
+});
+
 describe('TuyaLan — restoring cached energy characteristics', () => {
     const VOLTS_UUID = 'E863F10A-079E-48FF-8F27-9C2605A29F52';
     const makeCharacteristic = (UUID, perms) => ({
