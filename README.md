@@ -302,6 +302,8 @@ The plugin keeps one connection to the gateway for all its sub-devices, and the 
 - Close other local connections. Many Tuya devices accept only one LAN connection at a time, so another Homebridge instance, a Home Assistant integration or a script talking to the device can lock the plugin out.
 - Battery-powered devices that sleep never appear on the LAN. Use the [cloud fallback](#tuya-cloud-fallback).
 
+Devices that are only reachable over the cloud also show No Response while the connection to Tuya is lost, and come back by themselves.
+
 **A device appears, but a control does nothing or shows the wrong value.** The device uses different data points or values from the type's defaults; see [Data points](#data-points-dps). The [device type reference](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md) covers the usual suspects for each type, such as air conditioners' mode names (`cmdCool: "cold"`), fan speeds that must be sent as text, and brightness on a 0–1000 rather than 0–255 scale.
 
 **`Port 6666 is in use`** (or 6667, or 7000). Another program on the same machine, often another Tuya plugin, holds a discovery port. The plugin keeps retrying; remove the other plugin, or give the affected devices an `ip` so they don't depend on discovery.

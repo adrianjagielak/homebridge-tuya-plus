@@ -25,6 +25,10 @@ equivalents. Smoke and leak handlers also accept `alarm`/`normal`. Missing or
 unrecognized readings report No Response instead of being interpreted as safe.
 An alarm on one leak data point takes precedence over other readings.
 
+A sensor reached over the cloud also reports No Response while the connection to
+Tuya is lost, because its last reading may be out of date. Once the connection is
+back, the plugin reads the current state before it shows the sensor again.
+
 Custom data-point settings accept cloud codes or numeric LAN IDs. For a LAN
 device, supply its local key and the matching numeric override. No device commands
 are sent by these sensor handlers. Cloud updates use the existing MQTT stream;
