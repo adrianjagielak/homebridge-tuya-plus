@@ -529,10 +529,11 @@ describe('catching up after a gap in the stream', () => {
         const {device, api, messaging} = await makeDevice({api: makeApi([...status(false), {code: 'battery_percentage', value: 80}])});
         await device.update({switch: true});
         api.getStatus.mockResolvedValue(status(true)); // without the battery level
-        api.getDeviceInfo.mockResolvedValueOnce({online: false});
+        api.getDeviceInfo.mockResolvedValue({online: false});
         messaging.emit('online');
-        await jest.advanceTimersByTimeAsync(2000); // the read after a command
-        await jest.advanceTimersByTimeAsync(FIRST_RETRY);
+        await jest.advanceTimersByTimeAsync(40000); // includes the reads after a command
+        api.getDeviceInfo.mockResolvedValue({online: true});
+        await jest.advanceTimersByTimeAsync(60000);
         expect(device.canRead('switch')).toBe(true);
         expect(device.state.switch).toBe(true);
     });
