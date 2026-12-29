@@ -120,10 +120,28 @@ function setUp(Accessory, { state, context, cloud: hasCloud = false, lan: hasLan
     const cloudProps = {};
     if (hasCloud) {
         let onStatus = () => {};
-        const cloud = lines.cloud = valves.addLine(dps => onStatus(Object.keys(dps).map(dp => ({ code: codeOf(dp), value: dps[dp] }))));
-        cloudProps.messaging = Object.assign(new EventEmitter(), { subscribeDevice: (id, fn) => { onStatus = fn; } });
+        const cloud = lines.cloud = valves.addLine(dps => {
+            if (!cloud.isStreamDown) onStatus(Object.keys(dps).map(dp => ({ code: codeOf(dp), value: dps[dp] })));
+        });
+        const messaging = cloudProps.messaging = Object.assign(new EventEmitter(), {
+            connected: true,
+            lost: false,
+            subscribeDevice: (id, fn) => { onStatus = fn; }
+        });
+        // As TuyaCloudMessaging does: nothing arrives anymore, and it's noticed later.
+        cloud.loseStream = async () => {
+            cloud.isStreamDown = true;
+            await wait(10 * SECOND);
+            Object.assign(messaging, { connected: false, lost: true });
+            messaging.emit('offline');
+        };
+        cloud.restoreStream = () => {
+            cloud.isStreamDown = false;
+            Object.assign(messaging, { connected: true, lost: false });
+            messaging.emit('online');
+        };
         cloud.online = true;
-        cloudProps.cloudApi = {
+        cloudProps.cloudApi = cloud.api = {
             isConfigured: () => true,
             getDeviceInfo: async () => ({ online: cloud.online }),
             getShadowProperties: async () => {
@@ -462,6 +480,45 @@ describe('watervalve: "off" at the end of the run timer', () => {
         expect(char(Active).value).toBe(0);
     });
 
+    test('goes out during a cloud outage as long as commands get through, and a read confirms it', async () => {
+        const { cloud, valves, device, char, log } = await running({ lan: false, cloud: true });
+        await cloud.loseStream();
+        expect(device.connected).toBe(false);
+        await wait(MINUTE);
+
+        expect(valves.state[1]).toBe(false);
+        expect(offs(cloud)).toBe(1);
+        expect(char(InUse).value).toBe(0);
+        expect(log.warn).not.toHaveBeenCalled();
+        cloud.restoreStream();
+        await wait(MINUTE);
+        expect(offs(cloud)).toBe(1);
+    });
+
+    test.each([
+        ['is noticed before the run ends', 45],
+        ["isn't noticed yet when the run ends", 58.5]
+    ])('goes out after an internet outage that %s', async (_, start) => {
+        const { cloud, valves, char, log } = await running({ lan: false, cloud: true });
+        await wait(start * SECOND);
+        cloud.fault = 'swallows';
+        const fails = async () => { throw new Error('no internet'); };
+        const { sendCommands, getDeviceInfo } = cloud.api;
+        Object.assign(cloud.api, { sendCommands: fails, getDeviceInfo: fails });
+        await cloud.loseStream();
+        await wait(30 * MINUTE);
+        expect(valves.state[1]).toBe(true);
+        expect(char(InUse).history).toEqual([0, 1]);
+        expect(messages(log.warn).filter(line => /water/.test(line))).toHaveLength(1);
+
+        cloud.fault = null;
+        Object.assign(cloud.api, { sendCommands, getDeviceInfo });
+        cloud.restoreStream();
+        await wait(5 * SECOND);
+        expect(valves.state[1]).toBe(false);
+        expect(char(InUse).value).toBe(0);
+    });
+
     test('goes over the LAN as soon as it is back while the cloud rejects it', async () => {
         const { lan, cloud, valves } = await running({ cloud: true });
         lan.disconnect();
@@ -574,8 +631,9 @@ describe('watervalve: "off" at the end of the run timer', () => {
         expect(char(InUse).value).toBe(0);
     });
 
-    test('turning the valve off in HomeKit is sent once when it gets through', async () => {
+    test.each([LATENCY, 3 * SECOND])('turning the valve off in HomeKit is sent once when it gets through (confirmed after %i ms)', async delay => {
         const { lan, valves, char, log } = await running();
+        lan.delay = delay;
         await char(Active).write(0);
         await wait(5 * MINUTE);
 
@@ -921,9 +979,8 @@ describe('irrigationsystem: "off" at the end of a zone\'s run', () => {
         lan.disconnect();
         await char(Active).write(1);
         await wait(9 * MINUTE);
-        lan.reconnect();
-        await wait(SECOND);
         valves.change({ 1: true });
+        lan.reconnect();
         await wait(9 * MINUTE);
         expect(valves.state[1]).toBe(true);
         await wait(2 * MINUTE);
@@ -1150,6 +1207,33 @@ describe('irrigationsystem: "off" at the end of a zone\'s run', () => {
             cloud.fault = null;
             await wait(5 * MINUTE);
             expect(cloud.commands.filter(dps => dps[17])).toEqual([]);
+            expect(valves.state[1]).toBe(false);
+        });
+
+        test('a countdown is not written to a zone that only HomeKit takes for running', async () => {
+            const { lan, valves, char } = await irrigation({ countdown: 5 });
+            lan.disconnect();
+            await char(Active).write(1); // never sent
+            await wait(5 * SECOND);
+            valves.change({ 17: 0 });
+            lan.reconnect();
+            await wait(5 * SECOND);
+
+            expect(lan.commands).toEqual([]);
+        });
+
+        test('a countdown is not written to a zone that was closed while a dead LAN connection went unnoticed', async () => {
+            const { lan, cloud, device, valves } = await running({ cloud: true, countdown: 0, context: { defaultDuration: 600 } });
+            await wait(MINUTE);
+            lan.fault = 'swallows';
+            cloud.commands.length = 0;
+            valves.change({ 1: false, 17: 0 }); // the cloud says so, but the LAN has the last word
+            await wait(5 * SECOND);
+            lan.disconnect();
+            device.cloud._onRealtime([{ code: 'battery_percentage', value: 80 }]);
+            await wait(MINUTE);
+
+            expect(cloud.commands).toEqual([]);
             expect(valves.state[1]).toBe(false);
         });
 
