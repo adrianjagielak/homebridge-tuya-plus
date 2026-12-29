@@ -131,7 +131,7 @@ function characteristicsOf({ accessories }, filter = () => true) {
 // What a control shows already, and something else. HAP refuses a color temperature of 0.
 const valuesFor = ({ displayName, value }) => {
     if (displayName === 'ColorTemperature') return [200, 300];
-    return [value, typeof value === 'boolean' ? !value : value === 1 ? 0 : 1];
+    return [value, typeof value === 'boolean' ? !value : value ? 0 : 1];
 };
 
 // How requests end: 'ok' or the status of the error.
@@ -150,7 +150,7 @@ const all = (characteristics, result) => Object.fromEntries(characteristics.map(
 
 beforeEach(() => {
     jest.useFakeTimers();
-    jest.spyOn(fs, 'readFileSync').mockReturnValue('{"off": "QUJD", "cool": {"24": "QUJD"}, "fan": {"24": "QUJD"}, "dry": {"24": "QUJD"}}');
+    jest.spyOn(fs, 'readFileSync').mockReturnValue('{"off": "QUJD", "cool": {"low": {"24": "QUJD"}, "high": {"24": "QUJD"}}, "fan": {"low": "QUJD"}, "dry": "QUJD"}');
 });
 afterEach(() => {
     jest.clearAllTimers();

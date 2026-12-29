@@ -333,19 +333,20 @@ describe('TuyaDevice — writes with fallback', () => {
         expect(lan.update).toHaveBeenCalledWith({'1': true});
     });
 
-    test('a code without a known id goes over the cloud, even if the LAN is up', async () => {
+    // The cloud may not have noticed yet that a valve has closed, for example, and a
+    // countdown would open it again.
+    test('a code without a known id only goes over the cloud while the LAN is down', async () => {
         const dev = makeDevice();
         const lan = fakeBackend({connected: true});
         const cloud = fakeBackend({connected: true});
         withBackends(dev, {lan, cloud});
-
-        await expect(dev.update({switch_1: true})).resolves.toBe(true);
+        expect(dev.update({countdown_1: 5})).toBe(false);
         expect(lan.update).not.toHaveBeenCalled();
-        expect(cloud.update).toHaveBeenCalledWith({switch_1: true});
+        expect(cloud.update).not.toHaveBeenCalled();
 
-        cloud.connected = false;
-        await expect(dev.update({switch_1: true})).resolves.toBe(false);
-        expect(lan.update).not.toHaveBeenCalled();
+        lan.connected = false;
+        await expect(dev.update({countdown_1: 5})).resolves.toBe(true);
+        expect(cloud.update).toHaveBeenCalledWith({countdown_1: 5});
     });
 
     test('update resolves false when nothing is reachable', async () => {

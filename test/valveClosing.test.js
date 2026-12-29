@@ -942,6 +942,51 @@ describe('irrigationsystem: "off" at the end of a zone\'s run', () => {
         expect(system(Active).value).toBe(0);
     });
 
+    test('turning a zone off in HomeKit is not forgotten when its "on" opened it, but was not answered yet', async () => {
+        const { cloud, valves, char } = await irrigation({ lan: false, cloud: true, context: { defaultDuration: 0 } });
+        cloud.delay = 5 * SECOND;
+        await char(Active).write(1);
+        await wait(SECOND);
+        cloud.disconnect();
+        valves.change({ 1: true }); // it got through, but neither the answer nor a report did
+        await char(Active).write(0);
+        expect(char(InUse).value).toBe(1); // HomeKit: "stopping"
+        await wait(8 * SECOND);
+        cloud.delay = LATENCY;
+        cloud.reconnect();
+        await wait(5 * SECOND);
+        expect(valves.state[1]).toBe(false);
+
+        await wait(15 * SECOND); // a report so soon after an "on" has to be confirmed
+        expect([char(Active).value, char(InUse).value]).toEqual([0, 0]);
+    });
+
+    test('turning a zone off in HomeKit cancels an "on" that is still waiting to be sent, even while the device is offline', async () => {
+        const { lan, valves, char, log } = await irrigation({ context: { defaultDuration: 0 } });
+        await char(Active).write(1);
+        lan.disconnect();
+        await char(Active).write(0);
+        await wait(200);
+        lan.reconnect();
+        await wait(5 * SECOND);
+
+        expect(lan.commands).not.toContainEqual({ 1: true });
+        expect(valves.state[1]).toBe(false);
+        expect([char(Active).value, char(InUse).value]).toEqual([0, 0]);
+        expect(log.warn).not.toHaveBeenCalled();
+    });
+
+    test('a zone that was switched on and off again while nothing was sent is closed, without a warning', async () => {
+        const { lan, char, log } = await irrigation({ context: { defaultDuration: 0 } });
+        await char(Active).write(1);
+        lan.disconnect();
+        await char(Active).write(0);
+        await wait(MINUTE);
+
+        expect([char(Active).value, char(InUse).value]).toEqual([0, 0]);
+        expect(log.warn).not.toHaveBeenCalled();
+    });
+
     test('turning zones off in HomeKit never makes them flash back on', async () => {
         const { valves, char, system } = await running({ zones: 2 });
         await system(Active).write(0);
