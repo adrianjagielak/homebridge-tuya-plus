@@ -175,10 +175,24 @@ describe('a lost cloud connection', () => {
         expect(api.sendCommands).toHaveBeenCalledWith('dev1', [{code: 'stop', value: true}]);
     });
 
-    test('a gate whose position only comes as a report shows No Response until the next one', async () => {
+    test('a value that was first read during the outage is unknown until it was read again', async () => {
+        const battery = [{code: 'battery_percentage', value: 80}];
+        const {device, api, messaging} = await makeDevice({api: makeApi(battery)});
+        messaging.lose();
+        api.getStatus.mockResolvedValue([...status(false), ...battery]);
+        await device.update({battery_percentage: 80});
+        await jest.advanceTimersByTimeAsync(10000); // the reads after a command
+        api.getStatus.mockResolvedValue(battery);
+        messaging.restore();
+        await settle();
+        expect(device.canRead('battery_percentage')).toBe(true);
+        expect(device.canRead('switch')).toBe(false);
+    });
+
+    test.each(['dpState', 'dpLimitClosed'])('a gate whose position only comes as a report (%s) shows No Response until the next one', async option => {
         const {device, messaging} = await makeDevice();
         const {instance} = makeInstance(SimpleGarageDoorAccessory);
-        Object.assign(instance, {device, dpState: 'position'});
+        Object.assign(instance, {device, dpState: 'switch', dpLimitOpen: false, dpLimitClosed: false, [option]: 'position'});
         messaging.report([{code: 'position', value: 12}]);
         expect(instance._reportDoorState(1)).toBe(1);
         messaging.lose();
@@ -268,6 +282,41 @@ test('the data-point map is known before the slower online lookup', async () => 
     const {device} = await makeDevice({api, key: '0123456789abcdef'});
     attachLan(device, {'1': true});
     expect(device.state).toEqual({'1': true, switch: true});
+});
+
+test('a data-point map that was not available at first is learned after an outage', async () => {
+    const api = makeApi([{code: 'smoke_sensor_status', value: 'normal'}]);
+    api.getShadowProperties = jest.fn().mockResolvedValueOnce(null);
+    const {device, messaging} = await makeDevice({api});
+    messaging.lose();
+    api.getShadowProperties.mockResolvedValue([{code: 'smoke_sensor_status', dp_id: 1, value: 'normal'}]);
+    messaging.restore();
+    await settle();
+    messaging.report([{'1': 'alarm'}]);
+    expect(device.state).toMatchObject({'1': 'alarm', smoke_sensor_status: 'alarm'});
+});
+
+test('a smoke sensor shows the alarm of its second code while the first one is unknown', async () => {
+    const codes = (first, second) => [{code: 'smoke_sensor_status', value: first}, {code: 'smoke_sensor_state', value: second}];
+    const {device, api, messaging} = await makeDevice({api: makeApi(codes('normal', 'normal')), connect: false});
+    const accessory = makeMockAccessory();
+    const find = mockServicesByType(accessory, [HAP.Service.SmokeSensor]);
+    new SmokeSensorAccessory(makeMockPlatform(), accessory, device, false);
+    await settle();
+    const smoke = find(HAP.Service.SmokeSensor, HAP.Characteristic.SmokeDetected);
+    messaging.lose();
+    api.getStatus.mockRejectedValue(new Error('timeout'));
+    messaging.restore();
+    await settle();
+
+    messaging.report([{code: 'smoke_sensor_state', value: 'normal'}]);
+    await expect(smoke.get()).rejects.toMatchObject({hapStatus: -70402});
+    messaging.report([{code: 'smoke_sensor_state', value: 'alarm'}]);
+    expect(smoke.updateValue).toHaveBeenLastCalledWith(1);
+    await expect(smoke.get()).resolves.toBe(1);
+
+    messaging.report([{code: 'smoke_sensor_status', value: 'normal'}]); // known again, so it decides
+    await expect(smoke.get()).resolves.toBe(0);
 });
 
 test('a leak sensor does not report "no leak" while one of its readings is unknown', async () => {
@@ -724,10 +773,22 @@ describe('catching up after a gap in the stream', () => {
         messaging.emit('online');
         messaging.report(battery);
         api.getStatus.mockRejectedValueOnce(new Error('timeout'));
+        api.getStatus.mockResolvedValueOnce(battery); // without the new value again
         api.getStatus.mockResolvedValue([...status(true), ...battery]);
         finishRead([...status(false), ...battery]);
-        await jest.advanceTimersByTimeAsync(FIRST_RETRY * 3);
+        await settle();
+        expect(device.canRead('switch')).toBe(false);
+        await jest.advanceTimersByTimeAsync(FIRST_RETRY * 7);
         expect(device.canRead('switch')).toBe(true);
+        expect(device.state.switch).toBe(true);
+    });
+
+    test('a failed read is retried even if the API has returned nothing so far', async () => {
+        const {device, api, messaging} = await makeDevice({api: makeApi([])});
+        api.getStatus.mockRejectedValueOnce(new Error('timeout'));
+        api.getStatus.mockResolvedValue(status(true));
+        messaging.emit('online');
+        await jest.advanceTimersByTimeAsync(FIRST_RETRY);
         expect(device.state.switch).toBe(true);
     });
 
