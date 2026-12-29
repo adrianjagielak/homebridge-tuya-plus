@@ -110,6 +110,10 @@ const has = (characteristic, permission) => characteristic.props.perms.includes(
 const isReadable = characteristic => has(characteristic, 'pr') && characteristic.type !== Characteristic.ProgrammableSwitchEvent;
 const isWritable = characteristic => has(characteristic, 'pw');
 const isDescription = ({ displayName }) => ['ConfiguredName', 'IsConfigured', 'ValveType'].includes(displayName);
+// Without a handler, HAP answers a write with success and only keeps the value. That
+// is right for these alone, because there is nothing to send to a device.
+const isSetting = ({ displayName }) => ['IsConfigured', 'SetDuration', 'TargetHumidifierDehumidifierState'].includes(displayName);
+const isHandled = characteristic => !!characteristic.setHandler || characteristic.listenerCount('set') > 0;
 // The state of a device, as opposed to constants such as a name.
 const isState = characteristic => isReadable(characteristic) && (has(characteristic, 'ev') || isWritable(characteristic)) && !isDescription(characteristic);
 
@@ -183,6 +187,7 @@ describe.each(DEVICES)('%s %j', (type, options, state) => {
                 }));
                 const reads = characteristicsOf(homebridge, isReadable);
                 const writes = characteristicsOf(homebridge, isWritable);
+                expect(writes.filter(([, characteristic]) => !isHandled(characteristic) && !isSetting(characteristic))).toEqual([]);
                 await expect(outcomes(reads, read)).resolves.toEqual(all(reads, 'ok'));
                 await expect(outcomes(writes, write)).resolves.toEqual(all(writes, 'ok'));
                 await expect(outcomes(reads, read)).resolves.toEqual(all(reads, 'ok'));
@@ -274,7 +279,23 @@ describe('an accessory that can not be set up', () => {
 });
 
 describe('after the first report', () => {
-    test('the obstruction sensor of a garage door, which nothing sets, does not stay on No Response', async () => {
+    test('a heater that was turned off too early can be turned off', async () => {
+        const on = { 1: true, 2: 21, 3: 20 };
+        const homebridge = restart({ type: 'SimpleHeater' }, on);
+        const active = homebridge.get(Service.HeaterCooler, 'Active');
+        await expect(active.write(0)).rejects.toEqual(NO_RESPONSE);
+
+        homebridge.report(on);
+        await expect(active.read()).resolves.toBe(1);
+        await active.write(0);
+        expect(homebridge.device.update.mock.calls).toEqual([[{ 1: false }]]);
+    });
+
+    test.each([
+        ['its next change', device => device.emit('change', {}, device.state)],
+        ['its state being confirmed', device => device.emit('readable')],
+        ['a report without anything new', device => device.emit('report', device.state)], // the LAN is back
+    ])('the obstruction sensor of a garage door, which nothing sets, is on No Response only until %s', async (_, confirm) => {
         const homebridge = restart({ type: 'GarageDoor' }, { 1: true, 2: true });
         const obstruction = homebridge.get(Service.GarageDoorOpener, 'ObstructionDetected');
         await expect(obstruction.read()).rejects.toEqual(NO_RESPONSE);
@@ -282,11 +303,26 @@ describe('after the first report', () => {
         homebridge.report({ 1: true, 2: true }, false);
         await expect(obstruction.read()).rejects.toEqual(NO_RESPONSE);
         homebridge.device.connected = true;
-        homebridge.device.emit('readable');
+        confirm(homebridge.device);
         await expect(obstruction.read()).resolves.toBe(false);
+        ['change', 'readable', 'report'].forEach(event => expect(homebridge.device.listenerCount(event)).toBe(event === 'change' ? 1 : 0));
     });
 
-    test('a control that nothing handles still shows No Response', async () => {
+    // As before: only the main control of a service shows whether anything is behind it.
+    test.each([
+        ['brightness', { type: 'FanLight' }, { useBrightness: false }, FAN_LIGHT, 'Lightbulb', 'Brightness', 49],
+        ['run timer', { type: 'WaterValve' }, { noTimer: true }, { 1: false }, 'Valve', 'SetDuration', 600],
+    ])('a %s that was removed from the config does not show No Response', async (_, config, removed, state, service, name, value) => {
+        const before = startDevice(config);
+        before.report(state);
+        await before.get(Service[service], name).read();
+        const homebridge = startDevice({ ...config, ...removed }, before.accessories.map(accessory => accessory.restore()));
+        await expect(homebridge.get(Service[service], name).read()).rejects.toEqual(NO_RESPONSE);
+        homebridge.report(state);
+        await expect(homebridge.get(Service[service], name).read()).resolves.toBe(value);
+    });
+
+    test('a service whose main control nothing handles still shows No Response', async () => {
         const homebridge = restart({ type: 'FanLight', useLight: false }, FAN_LIGHT);
         homebridge.report(FAN_LIGHT);
         await expect(homebridge.get(Service.Lightbulb, 'On').read()).rejects.toEqual(NO_RESPONSE);
@@ -343,5 +379,19 @@ describe('a command that does not reach the device', () => {
             await expect(outcome(characteristic.write(value))).resolves.toBe('ok');
             expect(characteristic.value).toBe(value);
         });
+    });
+
+    test.each([
+        ['MultiOutlet', { outletCount: 2 }],
+        ['CustomMultiOutlet', GANGS],
+        ['Switch', { switchCount: 2 }],
+        ['Switch', { switchCount: 2, separateAccessories: true }],
+    ])('of one gang does not make the others fail (%s %j)', async (type, options) => {
+        const homebridge = startDevice({ type, ...options });
+        homebridge.report({ 1: false, 2: false });
+        homebridge.device.update.mockImplementation(dps => !(2 in dps));
+        const gangs = characteristicsOf(homebridge, isWritable);
+        await expect(outcomes(gangs, gang => gang.write(true)).then(Object.values)).resolves.toEqual(['ok', NO_RESPONSE.hapStatus]);
+        expect(gangs.map(([, { value }]) => value)).toEqual([true, false]);
     });
 });

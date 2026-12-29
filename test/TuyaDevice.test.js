@@ -372,6 +372,52 @@ describe('TuyaDevice — registration source guard', () => {
         expect(dev._mayRegisterFrom('cloud')).toBe(true);
     });
 
+    describe('without any state', () => {
+        beforeEach(() => jest.useFakeTimers());
+        afterEach(() => jest.useRealTimers());
+
+        const start = (props, backends) => {
+            const dev = makeDevice(props);
+            Object.assign(dev, backends); // _connect() wires the cloud
+            if (backends.lan) dev._wire(backends.lan, 'lan');
+            const states = [];
+            dev.on('change', (changes, state) => states.push(state));
+            dev._connect();
+            return states;
+        };
+
+        test('the end of the LAN head start is not taken for a first report', () => {
+            const lan = fakeBackend({connected: true}); // but it hasn't reported yet
+            const states = start({}, {lan, cloud: fakeBackend()});
+            jest.advanceTimersByTime(60000);
+            expect(states).toEqual([]);
+
+            lan.state = {'1': true};
+            lan.emit('change');
+            expect(states).toEqual([{'1': true}]);
+        });
+
+        test('neither is what the cloud says about a device it can not reach', () => {
+            const cloud = fakeBackend({state: {'1': true}});
+            const states = start({key: undefined}, {cloud});
+            cloud.emit('change');
+            expect(states).toEqual([]);
+
+            cloud.connected = true;
+            cloud.emit('change');
+            expect(states).toEqual([{'1': true}]);
+        });
+
+        // Such as a doorbell, which only reports events.
+        test.each([['cloud-only', undefined, 0], ['LAN-primary', 'k', 15000]])('a %s device that is online without any data points still registers', (_, key, delay) => {
+            const cloud = fakeBackend({connected: true});
+            const states = start({key}, {cloud});
+            cloud.emit('change');
+            jest.advanceTimersByTime(delay);
+            expect(states).toEqual([{}]);
+        });
+    });
+
     test('a keyless (cloud-only) device registers off the cloud immediately', () => {
         const keyless = makeDevice({key: undefined});
         keyless.cloud = fakeBackend({codeByDpId: {}});

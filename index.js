@@ -801,34 +801,43 @@ class TuyaLan {
       const readings = characteristics.filter(
         ({ props }) => !props.perms.includes(Perms.PAIRED_WRITE),
       );
+      const mainControls = accessories
+        .flatMap(({ services }) => services)
+        .map((service) =>
+          service.characteristics.find(
+            (characteristic) =>
+              characteristics.includes(characteristic) &&
+              !readings.includes(characteristic),
+          ),
+        );
 
       characteristics.forEach((characteristic) => {
         characteristic.removeOnGet();
         characteristic.removeOnSet();
         // A failed request leaves its error on a characteristic until that gets a
-        // value or a handler. A reading may get neither, such as the obstruction
-        // sensor of a garage door, so the error is cleared here. A control that gets
-        // neither has nothing behind it, and keeps it.
-        const isUsable =
-          this._isDescription(characteristic) ||
-          (device.connected && readings.includes(characteristic));
+        // value or a handler. The accessory doesn't give one to all of them, such as
+        // the obstruction sensor of a garage door or what an option that is off now
+        // has added, so the error is cleared here. Only a service whose main control
+        // isn't handled either has nothing behind it, and keeps it.
+        const keepsError =
+          mainControls.includes(characteristic) ||
+          (!device.connected && readings.includes(characteristic));
         characteristic.updateValue(
-          isUsable ? characteristic.value : this._noResponseError(),
+          keepsError ? this._noResponseError() : characteristic.value,
         );
       });
       if (device.connected) return;
 
       // The first report can come while the state isn't certain to be current (see
       // TuyaDevice). Then the readings nothing sets have to wait until it is.
+      const events = ['change', 'readable', 'report'];
       const showReadings = () => {
         if (!device.connected) return;
-        device.removeListener('change', showReadings);
-        device.removeListener('readable', showReadings);
+        events.forEach((event) => device.removeListener(event, showReadings));
         // The value has stayed, so that a different one still counts as a change.
         readings.forEach((reading) => reading.updateValue(reading.value));
       };
-      device.on('change', showReadings);
-      device.on('readable', showReadings);
+      events.forEach((event) => device.on(event, showReadings));
     });
   }
 
