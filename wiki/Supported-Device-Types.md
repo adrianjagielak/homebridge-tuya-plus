@@ -16,8 +16,8 @@ If you are looking for verified configurations for your specific device, please 
 |Barely Smart Power Strip|`Outlet`|Smart power strips that don't allow individual control of the outlets|
 |Air Conditioner|`AirConditioner`<sup>[6](#air-conditioners)</sup>|Cooling and heating devices <small>([instructions](#air-conditioners))</small>|
 |Heat Convector|`Convector`<sup>[7](#heat-convectors)</sup>|Heating panels <small>([instructions](#heat-convectors))</small>|
-|Simple Dimmer|`SimpleDimmer`<sup>[8](#simple-dimmers)</sup>|Dimmer switches with power control <small>([instructions](#simple-dimmers))</small>|
-|WLED Dimmer|`WledDimmer`<sup>[8](#simple-dimmers)</sup>|Dimmer switches with power control, plus optional WLED brightness sync and preset-effect switches <small>([instructions](#simple-dimmers))</small>|
+|Simple Dimmer|`SimpleDimmer`<sup>[8](#simple-dimmers--wled-dimmers)</sup>|Dimmer switches with power control <small>([instructions](#simple-dimmers--wled-dimmers))</small>|
+|WLED Dimmer|`WledDimmer`<sup>[8](#simple-dimmers--wled-dimmers)</sup>|Dimmer switches with power control, plus optional WLED brightness sync and preset-effect switches <small>([instructions](#simple-dimmers--wled-dimmers))</small>|
 |Simple Heater|`SimpleHeater`<sup>[9](#simple-heaters)</sup>|Heating solutions with only temperature control <small>([instructions](#simple-heaters))</small>|
 |Garage Door|`GarageDoor`<sup>[10](#garage-doors)</sup>|Smart garage doors or garage door openers <small>([instructions](#garage-doors))</small>|
 |Simple Garage Door|`SimpleGarageDoor`<sup>[10](#simple-garage-doors)</sup>|Sliding gate openers and garage door controllers with open/stop/close action DPs and a simple three-value status DP <small>([instructions](#simple-garage-doors))</small>|
@@ -33,6 +33,11 @@ If you are looking for verified configurations for your specific device, please 
 |Water Valve / Sprinkler|`watervalve`<sup>[more](#water-valves--single-sprinklers)</sup>|A single irrigation/shower/faucet valve with an optional run timer <small>([instructions](#water-valves--single-sprinklers))</small>|
 |Simple Dimmer (fixed brightness DP)|`SimpleDimmer2`<sup>[more](#simple-dimmers--wled-dimmers)</sup>|Variant of `SimpleDimmer` whose brightness is fixed to DP `3` <small>([instructions](#simple-dimmers--wled-dimmers))</small>|
 |Smart Switch|`Switch`<sup>[13](#switch)</sup>|Smart switches that just turn on and off <small>([instructions](#switch))</small>|
+|Irrigation System|`IrrigationSystem`<sup>[more](#irrigation-systems--sprinklers)</sup>|Multi-zone irrigation controllers and sprinkler timers <small>([instructions](#irrigation-systems--sprinklers))</small>|
+|Presence Sensor|`OccupancySensor`|ZY-M100 presence sensors with a light level reading <small>([instructions](Occupancy-Sensors.md))</small>|
+|Contact Sensor|`ContactSensor`|Door and window sensors <small>([instructions](Cloud-Sensors.md))</small>|
+|Smoke Sensor|`SmokeSensor`|Smoke detectors <small>([instructions](Cloud-Sensors.md))</small>|
+|Leak Sensor|`LeakSensor`|Water leak and gas detectors <small>([instructions](Cloud-Sensors.md))</small>|
 
 
 
