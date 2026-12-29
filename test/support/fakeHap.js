@@ -12,70 +12,70 @@ const CONSTANT = [PAIRED_READ];
 const READING = [NOTIFY, PAIRED_READ];
 const CONTROL = [NOTIFY, PAIRED_READ, PAIRED_WRITE];
 
-// UUID, permissions and starting value
+// UUID, permissions, starting value and range
 const CHARACTERISTICS = {
     Name: ['23', CONSTANT, ''],
     Manufacturer: ['20', CONSTANT, 'Default-Manufacturer'],
     Model: ['21', CONSTANT, 'Default-Model'],
     SerialNumber: ['30', CONSTANT, 'Default-SerialNumber'],
     FirmwareRevision: ['52', CONSTANT, '0.0.0'],
-    ServiceLabelIndex: ['CB', CONSTANT, 1],
-    ServiceLabelNamespace: ['CD', CONSTANT, 0],
+    ServiceLabelIndex: ['CB', CONSTANT, 1, [1, 255]],
+    ServiceLabelNamespace: ['CD', CONSTANT, 0, [0, 1]],
     SupportedCharacteristicValueTransitionConfiguration: ['144', CONSTANT, ''],
-    AirQuality: ['95', READING, 0],
-    BatteryLevel: ['68', READING, 0],
+    AirQuality: ['95', READING, 0, [0, 5]],
+    BatteryLevel: ['68', READING, 0, [0, 100]],
     CharacteristicValueActiveTransitionCount: ['24B', READING, 0],
-    ChargingState: ['8F', READING, 0],
-    ContactSensorState: ['6A', READING, 0],
-    CurrentAirPurifierState: ['A9', READING, 0],
-    CurrentAmbientLightLevel: ['6B', READING, 0.0001],
-    CurrentDoorState: ['E', READING, 0],
-    CurrentHeaterCoolerState: ['B1', READING, 0],
-    CurrentHorizontalTiltAngle: ['6C', READING, -90],
-    CurrentHumidifierDehumidifierState: ['B3', READING, 0],
-    CurrentPosition: ['6D', READING, 0],
-    CurrentRelativeHumidity: ['10', READING, 0],
-    CurrentTemperature: ['11', READING, 0],
-    InUse: ['D2', READING, 0],
-    LeakDetected: ['70', READING, 0],
-    LockCurrentState: ['1D', READING, 0],
+    ChargingState: ['8F', READING, 0, [0, 2]],
+    ContactSensorState: ['6A', READING, 0, [0, 1]],
+    CurrentAirPurifierState: ['A9', READING, 0, [0, 2]],
+    CurrentAmbientLightLevel: ['6B', READING, 0.0001, [0.0001, 100000]],
+    CurrentDoorState: ['E', READING, 0, [0, 4]],
+    CurrentHeaterCoolerState: ['B1', READING, 0, [0, 3]],
+    CurrentHorizontalTiltAngle: ['6C', READING, -90, [-90, 90]],
+    CurrentHumidifierDehumidifierState: ['B3', READING, 0, [0, 3]],
+    CurrentPosition: ['6D', READING, 0, [0, 100]],
+    CurrentRelativeHumidity: ['10', READING, 0, [0, 100]],
+    CurrentTemperature: ['11', READING, 0, [-270, 100]],
+    InUse: ['D2', READING, 0, [0, 1]],
+    LeakDetected: ['70', READING, 0, [0, 1]],
+    LockCurrentState: ['1D', READING, 0, [0, 3]],
     ObstructionDetected: ['24', READING, false],
-    OccupancyDetected: ['71', READING, 0],
-    PM2_5Density: ['C6', READING, 0],
-    PositionState: ['72', READING, 0],
-    ProgrammableSwitchEvent: ['73', READING, 0],
-    ProgramMode: ['D1', READING, 0],
-    RemainingDuration: ['D4', READING, 0],
-    SmokeDetected: ['76', READING, 0],
-    StatusLowBattery: ['79', READING, 0],
+    OccupancyDetected: ['71', READING, 0, [0, 1]],
+    PM2_5Density: ['C6', READING, 0, [0, 1000]],
+    PositionState: ['72', READING, 0, [0, 2]],
+    ProgrammableSwitchEvent: ['73', READING, 0, [0, 2]],
+    ProgramMode: ['D1', READING, 0, [0, 2]],
+    RemainingDuration: ['D4', READING, 0, [0, 3600]],
+    SmokeDetected: ['76', READING, 0, [0, 1]],
+    StatusLowBattery: ['79', READING, 0, [0, 1]],
     StreamingStatus: ['120', READING, ''],
-    ValveType: ['D5', READING, 0],
-    WaterLevel: ['B5', READING, 0],
-    Active: ['B0', CONTROL, 0],
-    Brightness: ['8', CONTROL, 0],
-    ColorTemperature: ['CE', CONTROL, 140],
+    ValveType: ['D5', READING, 0, [0, 3]],
+    WaterLevel: ['B5', READING, 0, [0, 100]],
+    Active: ['B0', CONTROL, 0, [0, 1]],
+    Brightness: ['8', CONTROL, 0, [0, 100]],
+    ColorTemperature: ['CE', CONTROL, 140, [140, 500]],
     ConfiguredName: ['E3', CONTROL, ''],
-    CoolingThresholdTemperature: ['D', CONTROL, 10],
-    HeatingThresholdTemperature: ['12', CONTROL, 0],
-    Hue: ['13', CONTROL, 0],
-    IsConfigured: ['D6', CONTROL, 0],
-    LockPhysicalControls: ['A7', CONTROL, 0],
-    LockTargetState: ['1E', CONTROL, 0],
+    CoolingThresholdTemperature: ['D', CONTROL, 10, [10, 35]],
+    HeatingThresholdTemperature: ['12', CONTROL, 0, [0, 25]],
+    Hue: ['13', CONTROL, 0, [0, 360]],
+    IsConfigured: ['D6', CONTROL, 0, [0, 1]],
+    LockPhysicalControls: ['A7', CONTROL, 0, [0, 1]],
+    LockTargetState: ['1E', CONTROL, 0, [0, 1]],
     Mute: ['11A', CONTROL, false],
     On: ['25', CONTROL, false],
-    RelativeHumidityDehumidifierThreshold: ['C9', CONTROL, 0],
-    RotationDirection: ['28', CONTROL, 0],
-    RotationSpeed: ['29', CONTROL, 0],
-    Saturation: ['2F', CONTROL, 0],
-    SetDuration: ['D3', CONTROL, 0],
-    SwingMode: ['B6', CONTROL, 0],
-    TargetAirPurifierState: ['A8', CONTROL, 0],
-    TargetDoorState: ['32', CONTROL, 0],
-    TargetHeaterCoolerState: ['B2', CONTROL, 0],
-    TargetHorizontalTiltAngle: ['7B', CONTROL, -90],
-    TargetHumidifierDehumidifierState: ['B4', CONTROL, 0],
-    TargetPosition: ['7C', CONTROL, 0],
-    TemperatureDisplayUnits: ['36', CONTROL, 0],
+    RelativeHumidityDehumidifierThreshold: ['C9', CONTROL, 0, [0, 100]],
+    RotationDirection: ['28', CONTROL, 0, [0, 1]],
+    RotationSpeed: ['29', CONTROL, 0, [0, 100]],
+    Saturation: ['2F', CONTROL, 0, [0, 100]],
+    SetDuration: ['D3', CONTROL, 0, [0, 3600]],
+    SwingMode: ['B6', CONTROL, 0, [0, 1]],
+    TargetAirPurifierState: ['A8', CONTROL, 0, [0, 1]],
+    TargetDoorState: ['32', CONTROL, 0, [0, 1]],
+    TargetHeaterCoolerState: ['B2', CONTROL, 0, [0, 2]],
+    TargetHorizontalTiltAngle: ['7B', CONTROL, -90, [-90, 90]],
+    TargetHumidifierDehumidifierState: ['B4', CONTROL, 0, [0, 2]],
+    TargetPosition: ['7C', CONTROL, 0, [0, 100]],
+    TemperatureDisplayUnits: ['36', CONTROL, 0, [0, 1]],
     CharacteristicValueTransitionControl: ['143', [PAIRED_READ, PAIRED_WRITE, 'wr'], ''],
     SetupEndpoints: ['118', [PAIRED_READ, PAIRED_WRITE], ''],
 };
@@ -123,10 +123,12 @@ class FakeCharacteristic extends EventEmitter {
         super();
         const name = Object.keys(Characteristic).find(key => Characteristic[key] === type);
         // The energy characteristics are the plugin's own.
-        const [, perms, value] = name ? CHARACTERISTICS[name] : [null, READING, 0];
-        Object.assign(this, { UUID: type.UUID, type, displayName: name || type.UUID, props: { perms: [...perms] }, value });
+        const [, perms, value, [minValue, maxValue] = []] = name ? CHARACTERISTICS[name] : [null, READING, 0];
+        Object.assign(this, { UUID: type.UUID, type, displayName: name || type.UUID, props: { perms: [...perms], minValue, maxValue }, value });
+        this.format = typeof value;
         this.statusCode = 0; // of the last request or update
         this.changes = []; // what HomeKit is told about, as [oldValue, newValue]
+        this.warnings = []; // values that HAP logs a warning for, with a stack trace
         this.updates = 0;
     }
 
@@ -134,7 +136,11 @@ class FakeCharacteristic extends EventEmitter {
     onSet(handler) { this.setHandler = handler; return this; }
     removeOnGet() { this.getHandler = undefined; }
     removeOnSet() { this.setHandler = undefined; }
-    setProps(props) { Object.assign(this.props, props); return this; }
+    setProps(props) {
+        Object.assign(this.props, props);
+        this.value = this._limit(this.value);
+        return this;
+    }
 
     updateValue(value) {
         this.updates++;
@@ -180,9 +186,34 @@ class FakeCharacteristic extends EventEmitter {
         this.statusCode = error.hapStatus || HAP.HAPStatus.SERVICE_COMMUNICATION_FAILURE;
     }
 
+    // HAP takes numbers and booleans in other forms too, and logs a warning for the rest.
+    // It makes "off" out of a missing boolean, but keeps the old value instead of null or
+    // a missing number.
+    _validate(value) {
+        if (this.format === 'string') return value;
+        const warn = replacement => {
+            this.warnings.push(value);
+            return replacement;
+        };
+        if (value === null) return warn(this.value);
+        if (this.format === 'boolean') {
+            if (typeof value === 'boolean') return value;
+            return ['number', 'string'].includes(typeof value) ? [1, '1', 'true'].includes(value) : warn(false);
+        }
+        const number = typeof value === 'boolean' ? Number(value) : parseFloat(value);
+        if (Number.isNaN(number)) return warn(this.value);
+        const limited = this._limit(number);
+        return limited === number ? number : warn(limited);
+    }
+
+    _limit(value) {
+        const { minValue = -Infinity, maxValue = Infinity } = this.props;
+        return typeof value === 'number' ? Math.min(Math.max(value, minValue), maxValue) : value;
+    }
+
     _store(newValue, isChange = true) {
         const oldValue = this.value;
-        if (newValue === undefined) newValue = oldValue; // HAP warns about it and keeps the old one
+        newValue = this._validate(newValue);
         this.statusCode = 0;
         this.value = newValue;
         if (newValue !== oldValue) this.changes.push([oldValue, newValue]);

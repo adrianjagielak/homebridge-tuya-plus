@@ -41,6 +41,7 @@ const DEVICES = [
     ['AirConditioner', {}, { 1: true, 2: 24, 3: 23, 4: 'cool', 5: '1' }],
     ['IRAirConditioner', { irCodesFile: 'ac.json' }, { 101: 215, 102: 40 }],
     ['AirPurifier', { showAirQuality: true }, { 1: true, 2: 12, 3: 'auto', 4: 'high', 7: false, 21: 'great' }],
+    ['AirPurifier', { noRotationSpeed: true, fanSpeedSteps: 4 }, { 1: true, 3: 'auto', 4: 2 }],
     ['Dehumidifier', {}, { 1: true, 4: 50, 6: 2, 7: false, 103: 21, 104: 45 }],
     ['Convector', {}, { 7: true, 2: 21, 3: 20, 4: 'Low', 6: false }],
     ['GarageDoor', {}, { 1: true, 2: true }],
@@ -58,7 +59,8 @@ const DEVICES = [
     ['WaterValve', { noTimer: true }, { 1: false }],
     ['WaterValve', { dpCountdown: 11 }, { 1: false, 11: 0 }],
     ['IrrigationSystem', { valveCount: 2 }, { 1: false, 2: false, 46: 90, 49: 'no_rain', 101: false }],
-    ['OilDiffuser', {}, { 11: true, 101: '1', 103: 'white', 108: '00000000000000', 12: 0 }],
+    ['OilDiffuser', {}, { 1: true, 2: '1', 5: true, 6: 'colour', 8: '00000000000000', 9: 0 }],
+    ['OilDiffuser', {}, { 1: true, 2: '1', 5: true, 6: 'white', 8: '00000000000000', 9: 0 }],
     ['Doorbell', {}, { 101: '' }],
     ['VerticalBlindsWithTilt', {}, { 1: 'open', 2: 50, 3: 50 }],
     ['PercentBlinds', {}, { 2: 50 }],
@@ -219,6 +221,130 @@ describe.each(DEVICES)('%s %j', (type, options, state) => {
         for (const i of [0, 1])
             await expect(outcomes(controls, control => control.write(valuesFor(control)[i]))).resolves.toEqual(all(controls, NO_RESPONSE.hapStatus));
         expect(homebridge.device.update).not.toHaveBeenCalled();
+    });
+});
+
+// HAP logs a warning with a stack trace for a value that is undefined, every time.
+describe.each(DEVICES)('%s %j', (type, options, state) => {
+    const others = { 250: 1 };
+
+    test.each([
+        ['has reported everything', [[state]]],
+        ['is out of reach', [[{}, false]]],
+        ['does not answer with its state', [[{}]]],
+        ['reports other data points than expected', [[others]]],
+        ['reports its data points one by one', [[{}], ...Object.keys(state).map(dp => [{ [dp]: state[dp] }])]],
+        ['reports its data points one by one, the last one first', [[others], ...Object.keys(state).reverse().map(dp => [{ [dp]: state[dp] }])]],
+    ])('gives HomeKit no missing value when the device %s', async (_, reports) => {
+        for (const homebridge of [startDevice({ type, ...options }), restart({ type, ...options }, state)]) {
+            const check = when => {
+                const missing = characteristicsOf(homebridge).filter(([, { warnings }]) => warnings.length);
+                expect([when, missing.map(([name, { warnings }]) => [name, warnings])]).toEqual([when, []]);
+            };
+            for (const [changes, connected] of reports) {
+                homebridge.report(changes, connected);
+                check(`updating ${JSON.stringify(changes)}`);
+                await outcomes(characteristicsOf(homebridge, isReadable), read);
+                check(`reading after ${JSON.stringify(changes)}`);
+            }
+        }
+    });
+});
+
+describe('a value the device has not reported', () => {
+    test('does not switch an outlet off in HomeKit that is out of reach after a restart', async () => {
+        const homebridge = restart({ type: 'Outlet' }, { 1: true });
+        const on = homebridge.get(Service.Outlet, 'On');
+        homebridge.report({}, false);
+        expect([on.value, on.changes]).toEqual([true, []]);
+        await expect(on.read()).rejects.toEqual(NO_RESPONSE);
+
+        homebridge.report({ 1: true });
+        await expect(on.read()).resolves.toBe(true);
+        homebridge.report({ 1: false });
+        expect(on.changes).toEqual([[true, false]]);
+    });
+
+    test('leaves a device usable that does not answer when it is asked for its state', async () => {
+        const homebridge = startDevice({ type: 'Outlet' });
+        const on = homebridge.get(Service.Outlet, 'On');
+        homebridge.report({});
+        await expect(on.read()).resolves.toBe(false);
+        await on.write(true);
+        expect(homebridge.device.update).toHaveBeenCalledWith({ 1: true });
+        expect(homebridge.log.warn).not.toHaveBeenCalled();
+    });
+
+    // A device may take a moment to report everything, or do it one by one.
+    test('is logged once if it is still missing after a minute, with the data points there are', async () => {
+        const homebridge = startDevice({ type: 'Outlet' });
+        const on = homebridge.get(Service.Outlet, 'On');
+        homebridge.report({ 20: false, 22: 1000, 'user@example.org': 'x' });
+        await expect(on.read()).resolves.toBe(false);
+        await jest.advanceTimersByTimeAsync(59000);
+        await on.read();
+        expect(homebridge.log.warn).not.toHaveBeenCalled();
+
+        await jest.advanceTimersByTimeAsync(1000);
+        for (let i = 0; i < 3; i++) await expect(on.read()).resolves.toBe(false);
+        expect(homebridge.log.warn.mock.calls).toEqual([[expect.stringMatching(/^Device: .*"On".* 20, 22\.$/)]]);
+    });
+
+    test('is not logged if it came in later', async () => {
+        const homebridge = startDevice({ type: 'Switch', switchCount: 2 });
+        const second = homebridge.accessories[0].getServiceById(Service.Switch, 'switch 2').getCharacteristic(Characteristic.On);
+        homebridge.report({ 1: true });
+        await second.read();
+        homebridge.report({ 2: true });
+        await jest.advanceTimersByTimeAsync(120000);
+        await expect(second.read()).resolves.toBe(true);
+        expect(homebridge.log.warn).not.toHaveBeenCalled();
+    });
+
+    // HAP kept the last speed for one that is unknown, but only after a warning.
+    test.each([
+        ['a purifier in auto mode keeps its last speed', { type: 'AirPurifier', manufacturer: 'Proscenic', noRotationSpeed: true, fanSpeedSteps: 3 }, 'AirPurifier', [{ 1: true, 4: 'high' }, { 4: 'auto' }], [68, 68]],
+        ['a purifier without fanSpeedSteps shows 0 then', { type: 'AirPurifier', manufacturer: 'Proscenic', noRotationSpeed: true }, 'AirPurifier', [{ 1: true, 4: 'high' }, { 4: 'auto' }], [68, 0]],
+        ['an oil diffuser shows a new speed', { type: 'OilDiffuser' }, 'HumidifierDehumidifier', [{ 1: true, 2: '1' }, { 2: '2' }], [2, 1]],
+        ['an oil diffuser with named speeds as well', { type: 'OilDiffuser', manufacturer: 'BelleLife', maxSpeed: 3 }, 'HumidifierDehumidifier', [{ 1: true, 2: 'small' }, { 2: 'large' }], [2, 3]],
+        ['an oil diffuser keeps its last speed if the new one is unknown', { type: 'OilDiffuser' }, 'HumidifierDehumidifier', [{ 1: true, 2: '1' }, { 2: '7' }], [2, 2]],
+    ])('%s', async (_, config, service, reports, speeds) => {
+        const homebridge = startDevice(config);
+        const speed = homebridge.get(Service[service], 'RotationSpeed');
+        const shown = [];
+        for (const changes of reports) {
+            homebridge.report(changes);
+            if (config.type === 'OilDiffuser') expect(speed.value).toBe(speeds[shown.length]);
+            shown.push(await speed.read());
+        }
+        expect(shown.map(Number)).toEqual(speeds);
+        expect(speed.warnings).toEqual([]);
+    });
+
+    test('an oil diffuser that is off is turned on by the speed it had last', async () => {
+        const homebridge = startDevice({ type: 'OilDiffuser' });
+        [{ 1: true, 2: '2' }, { 2: '1' }, { 1: false }].forEach(changes => homebridge.report(changes));
+        await homebridge.get(Service.HumidifierDehumidifier, 'RotationSpeed').write(2);
+        expect(homebridge.device.update.mock.calls).toEqual([[{ 1: true }]]);
+    });
+
+    test('a heater that is as warm as it should be shows no missing state', async () => {
+        const homebridge = startDevice({ type: 'SimpleHeater' });
+        homebridge.report({ 1: true, 2: 21, 3: 21 });
+        const state = homebridge.get(Service.HeaterCooler, 'CurrentHeaterCoolerState');
+        await expect(state.read()).resolves.toBe(0);
+        homebridge.report({ 3: 20 });
+        await expect(state.read()).resolves.toBe(2);
+        expect(state.warnings).toEqual([]);
+    });
+
+    test('a garage door keeps its state when it reports one that is unknown', async () => {
+        const homebridge = startDevice({ type: 'GarageDoor', manufacturer: 'Kogan' });
+        const current = homebridge.get(Service.GarageDoorOpener, 'CurrentDoorState');
+        homebridge.report({ 102: 'closed' });
+        homebridge.report({ 102: 'confused' });
+        await expect(current.read()).resolves.toBe(1);
+        expect([current.changes, current.warnings]).toEqual([[[0, 1]], []]);
     });
 });
 

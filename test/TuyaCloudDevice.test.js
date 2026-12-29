@@ -326,6 +326,16 @@ describe('TuyaCloudDevice', () => {
         expect(changes[0]).toEqual({charging: true, '101': true});
     });
 
+    test('a realtime item without a value leaves the last one alone', () => {
+        const dev = new TuyaCloudDevice({name: 'D', id: 'id1', log: console, connect: false});
+        dev._applyStatus([{code: 'switch_1', dp_id: 1, value: true}]);
+        const changed = jest.fn();
+        dev.on('change', changed);
+        dev._applyStatus([{code: 'switch_1'}, {code: 'switch_1', value: null}, {'1': null}]);
+        expect(dev.state).toEqual({switch_1: true, '1': true});
+        expect(changed).not.toHaveBeenCalled();
+    });
+
     test('a bare numeric item with no learned code is still indexed numerically', async () => {
         const api = makeApi();
         api.getShadowProperties = jest.fn().mockResolvedValue([{code: 'switch_1', dp_id: 1, value: false}]);
