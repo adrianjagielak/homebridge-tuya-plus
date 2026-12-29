@@ -1,0 +1,124 @@
+name: Homebridge Certification
+
+# Runs the checks of the "Certified by Homebridge" program on every build that
+# publish-dev.yml puts on npm: the `dev` build of each push to `main`, so a
+# problem shows up before it is released, and each release itself.
+#
+# Homebridge runs the same checks on our releases a few times a day, and shows
+# the result in its UI. Theirs is the one that counts:
+#   https://github.com/homebridge/plugins/blob/latest/certified-program.json
+#
+# This always uses the newest version of their checks, so it can turn red without
+# a change on our side. It only has a read-only token, and is kept out of
+# publish-dev.yml so that their code never runs next to the npm credential.
+
+on:
+  push:
+    branches: [main, t3/automate-release-checks]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version or dist-tag on npm to check"
+        type: string
+        default: latest
+
+permissions:
+  contents: read
+
+jobs:
+  certification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      # npm keeps the commit that each version was published from.
+      - name: Find the build on npm
+        id: build
+        env:
+          REQUESTED: ${{ inputs.version || 'dev' }}
+        run: |
+          for try in $(seq 90); do
+            VERSION="$(curl -sf "https://registry.npmjs.org/homebridge-tuya-plus?t=$(date +%s)" | jq -r \
+              --arg requested "$REQUESTED" --arg sha "$GITHUB_SHA" '
+                if $requested != "" then (."dist-tags"[$requested] // .versions[$requested].version)
+                else ([.versions[] | select(.gitHead == $sha) | .version] | last)
+                end // empty' || true)"
+            if [ -n "$VERSION" ]; then
+              echo "Checking $VERSION"
+              echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if [ -n "$REQUESTED" ]; then break; fi
+            echo "Not on npm yet, waiting..."
+            sleep 20
+          done
+          echo "::error::npm has no build of ${REQUESTED:-$GITHUB_SHA}. Did publishing it fail?"
+          exit 1
+
+      - uses: actions/checkout@v7
+        with:
+          repository: homebridge/plugins
+          ref: latest
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      # The checks always take the `latest` version of a plugin. A dev build is
+      # also newer than the version in package.json on GitHub, which is only a
+      # problem for a release.
+      - name: Point the checks at this build
+        env:
+          VERSION: ${{ steps.build.outputs.version }}
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const { VERSION } = process.env;
+
+          const file = 'src/plugin-checks/workspace/index.ts';
+          const lookup = `this.npm(['view', this.packageName, 'dist-tags.latest']).trim()`;
+          const parts = fs.readFileSync(file, 'utf8').split(lookup);
+          if (parts.length !== 2) {
+            console.log('::error::The Homebridge checks now pick the version in another way. Update certification.yml; this says nothing about the plugin.');
+            process.exit(1);
+          }
+          fs.writeFileSync(file, parts.join(JSON.stringify(VERSION)));
+
+          if (VERSION.includes('-')) {
+            const accepted = JSON.parse(fs.readFileSync('accepted-findings.json', 'utf8'));
+            (accepted['homebridge-tuya-plus'] ??= []).push({ check: 'github-version', reason: 'This is a dev build.' });
+            fs.writeFileSync('accepted-findings.json', JSON.stringify(accepted));
+          }
+          JS
+
+      - name: Build the checks
+        run: npm install && npm install --prefix src/plugin-checks/workspace && npm run plugin-checks:build
+
+      - uses: ./src/plugin-checks
+        with:
+          plugin: homebridge-tuya-plus
+
+      - name: Result
+        env:
+          VERSION: ${{ steps.build.outputs.version }}
+        run: |
+          cd src/plugin-checks/results
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          RESULT="$(jq -r .result levels.json)"
+          CHECKED="$(jq -r .version levels.json)"
+          if [ "$CHECKED" != "$VERSION" ]; then
+            echo "::error::The checks looked at '$CHECKED' instead of $VERSION."
+            exit 1
+          fi
+          case "$RESULT" in
+            passed) echo "::notice::$VERSION passes all checks." ;;
+            unfinished)
+              echo "::error::The checks did not finish, which is not a problem with the plugin. Run this again."
+              jq '.unfinished' levels.json
+              exit 1 ;;
+            *)
+              echo "::error::$VERSION would lose its certification ($RESULT)."
+              jq '{mustFix, needsPerson}' levels.json
+              exit 1 ;;
+          esac
