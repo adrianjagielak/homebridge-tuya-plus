@@ -60,7 +60,7 @@ Choose the `type` that matches your device. Each type links to its options and e
 | Tunable-white bulb | [`TWLight`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#tunable-white-light-bulbs) | Brightness, colour temperature, Adaptive Lighting; optional night light |
 | Colour and white bulb or strip | [`RGBTWLight`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#white-and-color-light-bulbs) | Colour, brightness, colour temperature, Adaptive Lighting; optional night light |
 | Dimmer | [`SimpleDimmer`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#simple-dimmers--wled-dimmers) | On/off and brightness |
-| Dimmer with brightness on DP 3 | [`SimpleDimmer2`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#simple-dimmers--wled-dimmers)¹ | On/off and brightness; same as `SimpleDimmer` with `"dpBrightness": 3` |
+| Dimmer with brightness on DP 3 | [`SimpleDimmer2`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#simple-dimmers--wled-dimmers) | On/off and brightness; same as `SimpleDimmer` with `"dpBrightness": 3` |
 | Dimmer that powers a WLED strip | [`WledDimmer`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#simple-dimmers--wled-dimmers) | Brightness synced to WLED; WLED effect switches |
 | Multi-gang light switch | [`CustomMultiLight`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#multi-channel-light-switches) | One light per channel |
 
@@ -85,7 +85,7 @@ Choose the `type` that matches your device. Each type links to its options and e
 | Ceiling fan with a light | [`FanLight`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#smart-fan-with-light) | Fan speed and direction; light with brightness and colour temperature |
 | Air purifier | [`AirPurifier`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#air-purifiers) | Speed, auto mode, child lock; optional air-quality sensor |
 | Dehumidifier | [`Dehumidifier`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#dehumidifiers) | Target humidity, fan speed, room humidity and temperature, child lock |
-| Aroma diffuser or humidifier | [`OilDiffuser`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#oil-diffusers--humidifiers)¹ | Mist level; optional colour light |
+| Aroma diffuser or humidifier | [`OilDiffuser`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#oil-diffusers--humidifiers) | Mist level; optional colour light |
 
 **Blinds, garage doors and gates**
 
@@ -102,7 +102,7 @@ Choose the `type` that matches your device. Each type links to its options and e
 | Device | `type` | In HomeKit |
 | --- | --- | --- |
 | Multi-zone irrigation controller | [`IrrigationSystem`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#irrigation-systems--sprinklers) | A valve per zone with its own timer, battery, rain sensor; works over the cloud for battery-powered timers |
-| Single valve, sprinkler or faucet | [`watervalve`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#water-valves--single-sprinklers)¹ | Valve with an optional run timer |
+| Single valve, sprinkler or faucet | [`watervalve`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#water-valves--single-sprinklers) | Valve with an optional run timer |
 
 **Sensors**
 
@@ -114,8 +114,6 @@ Choose the `type` that matches your device. Each type links to its options and e
 | Water leak or gas detector | [`LeakSensor`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Cloud-Sensors.md) | Leak alarm and battery |
 
 Contact, smoke and leak sensors also work through the [Tuya Cloud fallback](#tuya-cloud-fallback), which covers sensors behind a gateway (such as Zigbee sensors).
-
-¹ Not in the Homebridge UI's type list yet. Add these in the UI's JSON config editor or in `config.json`.
 
 **Device not listed?** Most Tuya devices differ only in their data points, so pick the closest type and adjust it (see [Data points](#data-points-dps)). The [community device configs](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/User-documented-device-config.md) collect setups other users have confirmed. If nothing fits, [open a New Device issue](https://github.com/adrianjagielak/homebridge-tuya-plus/issues/new?template=new-device.md).
 

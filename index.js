@@ -48,6 +48,13 @@ const PLATFORM_NAME = 'TuyaLan';
 // rooms, automations).
 const UUID_SEED = 'homebridge-tuya';
 const DEFAULT_DISCOVER_TIMEOUT = 60000;
+const CLOUD_CREDENTIALS = [
+  'accessId',
+  'accessKey',
+  'username',
+  'password',
+  'countryCode',
+];
 
 const CLASS_DEF = {
   occupancysensor: OccupancySensorAccessory,
@@ -592,6 +599,9 @@ class TuyaLan {
         ? this.config.cloud
         : null;
     if (!cloudCfg) return; // no cloud block: the plugin runs purely on the LAN
+    // The Homebridge UI's settings form saves the default region and app even
+    // when nobody set up the cloud. That isn't a half-finished cloud setup.
+    if (!CLOUD_CREDENTIALS.some((key) => cloudCfg[key])) return;
 
     if (!cloudCfg.accessId || !cloudCfg.accessKey) {
       return this.log.error(
