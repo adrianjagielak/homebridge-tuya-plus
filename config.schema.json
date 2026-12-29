@@ -300,6 +300,23 @@
                 "functionBody": "return model.devices && model.devices[arrayIndices].type !== 'null';"
               }
             },
+            "serialNumber": {
+              "title": "Serial Number",
+              "type": "string",
+              "description": "Shown in the accessory's details in the Home app. At least 2 characters. Leave empty to use the end of the Tuya ID.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices].type !== 'null';"
+              }
+            },
+            "firmwareVersion": {
+              "title": "Firmware Version",
+              "type": "string",
+              "placeholder": "1.2.3",
+              "description": "Shown in the accessory's details in the Home app. Must be a version number like 1.2.3.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices].type !== 'null';"
+              }
+            },
             "switchCount": {
               "type": "integer",
               "placeholder": "3",
