@@ -34,6 +34,11 @@ describe('convertBrightnessFromTuyaToHomeKit', () => {
         }
     });
 
+    test('stays between 0% and 100%, whatever the device reports', () => {
+        const { instance } = make();
+        expect([undefined, 'white', 0, 10, 300].map(value => instance.convertBrightnessFromTuyaToHomeKit(value))).toEqual([0, 0, 0, 0, 100]);
+    });
+
     test('respects custom scaleBrightness from device context', () => {
         const { instance } = make({}, { scaleBrightness: 1000 });
         expect(instance.convertBrightnessFromTuyaToHomeKit(1000)).toBe(100);
