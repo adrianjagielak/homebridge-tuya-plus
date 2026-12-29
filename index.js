@@ -214,7 +214,7 @@ class TuyaLan {
     this.cachedAccessories = new Map();
     // Sensor readings that show "No Response" until their device connects, by
     // accessory, and the devices whose setup failed, so they never will.
-    this._unreachableReadings = new Map();
+    this._unreachableReadings = new WeakMap();
     this._failedDevices = new WeakSet();
     // One TuyaDevice per configured device, keyed by Tuya id, so discovery can
     // hand each its LAN target once it's found on the network.
@@ -828,17 +828,20 @@ class TuyaLan {
   // no report would ever clear those, such as the battery of a sensor that no
   // longer reports one, or a service whose option was removed from the config.
   _clearMarksOnceConnected(device, accessory) {
+    if (!this._unreachableReadings.has(accessory)) return;
     const clearMarks = () => {
       if (!device.connected || this._failedDevices.has(device)) return;
       device.removeListener('change', clearMarks);
       device.removeListener('readable', clearMarks);
-      const readings = this._unreachableReadings.get(accessory) || [];
+      this._unreachableReadings
+        .get(accessory)
+        .forEach((reading) => reading.updateValue(reading.value));
       this._unreachableReadings.delete(accessory);
-      readings.forEach((reading) => reading.updateValue(reading.value));
     };
-    // The accessory has added its own listener already, so it is set up by now.
+    // The accessory has added its own listener already, so the first change has set
+    // it up by now. 'readable' can come before that, when nothing answers reads yet.
+    device.once('change', () => device.on('readable', clearMarks));
     device.on('change', clearMarks);
-    device.on('readable', clearMarks);
   }
 
   // On Homebridge 2, versions up to 4.16.0 declared the energy characteristics
@@ -877,8 +880,7 @@ class TuyaLan {
         deviceConfig.UUID,
         new Accessory(this, accessory, device, isNew),
       );
-      if (this._unreachableReadings.has(accessory))
-        this._clearMarksOnceConnected(device, accessory);
+      this._clearMarksOnceConnected(device, accessory);
     } catch (ex) {
       this.reportSetupFailure(device, ex);
     }
@@ -898,9 +900,10 @@ class TuyaLan {
     });
 
     const separateGangs = new SeparateGangsAccessory(this, gangs, device);
-    gangs.forEach((gang) =>
-      this.cachedAccessories.set(gang.UUID, separateGangs),
-    );
+    gangs.forEach((gang) => {
+      this.cachedAccessories.set(gang.UUID, separateGangs);
+      this._clearMarksOnceConnected(device, gang.accessory);
+    });
   }
 
   // `config` holds the accessory's configured name and its UUID.

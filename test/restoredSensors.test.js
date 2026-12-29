@@ -4,6 +4,8 @@
 // device. The platform and the accessories are real, the devices are not.
 
 const EventEmitter = require('events');
+const SeparateGangsAccessory = require('../lib/SeparateGangsAccessory');
+const SwitchAccessory = require('../lib/SwitchAccessory');
 const { HAP, makeMockPlatform } = require('./support/mocks');
 
 const INFO = { Manufacturer: { UUID: '20' }, Model: { UUID: '21' }, SerialNumber: { UUID: '30' }, FirmwareRevision: { UUID: '52' } };
@@ -99,9 +101,8 @@ const ID = 'bf1234567890abcdef12';
 
 // Restart Homebridge with an accessory in the cache that has `services`, each with
 // its old readings, or without one. The device hasn't connected yet.
-function restart(config, services) {
+function restart(config, services, UUID = 'uuid:homebridge-tuya:' + ID) {
     config = { id: ID, name: 'Sensor', ...config };
-    const UUID = 'uuid:homebridge-tuya:' + ID;
     const { log } = makeMockPlatform();
     const api = { hap, on: jest.fn(), registerPlatformAccessories: jest.fn(), unregisterPlatformAccessories: jest.fn() };
     const platform = new TuyaLan(log, { devices: [config] }, api);
@@ -117,7 +118,7 @@ function restart(config, services) {
     }
 
     const device = Object.assign(new EventEmitter(), {
-        context: { ...config, UUID },
+        context: { ...config, UUID: 'uuid:homebridge-tuya:' + ID },
         state: {},
         connected: false,
         update: jest.fn(() => true),
@@ -241,6 +242,25 @@ describe('a restored sensor', () => {
         device.connected = true;
         connect(device);
         await expect(readAll(accessory)).resolves.toEqual({ SmokeDetected: 0, StatusLowBattery: 0, BatteryLevel: 80, ChargingState: 2 });
+    });
+
+    // The first change can be held back while the LAN gets a head start.
+    test('stays on No Response while it is not set up, even if its device is readable already', async () => {
+        const { accessory, device, report } = restart({ type: 'SmokeSensor' }, smoke);
+        device.connected = true;
+        device.emit('readable');
+        await expect(readAll(accessory)).resolves.toMatchObject({ SmokeDetected: NO_RESPONSE, BatteryLevel: NO_RESPONSE });
+        report({ smoke_sensor_status: 'normal' });
+        await expect(readAll(accessory)).resolves.toMatchObject({ SmokeDetected: 0, BatteryLevel: 80 });
+    });
+
+    test('a leftover sensor service on a gang with its own accessory does not stay on No Response', async () => {
+        const { UUID } = SeparateGangsAccessory.listGangs(SwitchAccessory, { name: 'Wall', switchCount: 1 }, 'uuid:homebridge-tuya:' + ID, hap.uuid)[0];
+        const { accessory, report } = restart({ type: 'Switch', switchCount: 1, separateAccessories: true },
+            [[Service.Switch, {}], [Service.TemperatureSensor, { CurrentTemperature: 22 }]], UUID);
+        await expect(readAll(accessory)).resolves.toEqual({ CurrentTemperature: NO_RESPONSE });
+        report({ 1: true });
+        await expect(readAll(accessory)).resolves.toEqual({ CurrentTemperature: 22 });
     });
 
     test('the marks are cleared only once', () => {

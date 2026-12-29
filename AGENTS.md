@@ -72,6 +72,9 @@ When adding or changing a device type, follow the existing pattern:
 6. Add the device's config options to `config.schema.json` so they appear in the
    Homebridge UI.
 7. Add Jest tests using `makeInstance(...)` from `test/support/mocks.js`.
+8. If it uses a HomeKit service that only shows readings, make sure the service is
+   in `SENSOR_SERVICES` in `index.js`. Otherwise its cached value looks live after
+   a restart until the device connects.
 
 A type with several on/off channels also implements `static getGangKind()` and
 `static getGangs(config)`. They are what makes the `separateAccessories` option
