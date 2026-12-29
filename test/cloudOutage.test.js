@@ -408,6 +408,21 @@ describe('catching up after a gap in the stream', () => {
         expect(device.canRead('battery_percentage')).toBe(true);
     });
 
+    test('a second gap gives a value that was confirmed after the first one its own time', async () => {
+        const battery = {code: 'battery_percentage', value: 80};
+        const {device, api, messaging} = await makeDevice({api: makeApi([...status(false), battery])});
+        api.getStatus.mockResolvedValue(status(false)); // without the battery level
+        messaging.emit('online');
+        await jest.advanceTimersByTimeAsync(29500);
+        api.getStatus.mockRejectedValue(new Error('timeout'));
+        messaging.emit('online');
+        await jest.advanceTimersByTimeAsync(1000);
+        expect(device.canRead('battery_percentage')).toBe(false);
+        expect(device.canRead('switch')).toBe(true);
+        await jest.advanceTimersByTimeAsync(29000);
+        expect(device.canRead('switch')).toBe(false);
+    });
+
     test('a renewal does not affect a value that Tuya only sends as a report', async () => {
         const {device, messaging} = await makeDevice();
         messaging.report([{code: 'charging', value: true}]);
