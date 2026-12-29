@@ -1,7 +1,7 @@
 'use strict';
 
 const OilDiffuserAccessory = require('../lib/OilDiffuserAccessory');
-const { makeInstance, HAP } = require('./support/mocks');
+const { makeInstance, makeMockCharacteristic, HAP } = require('./support/mocks');
 
 // The dp/command fields are normally established by _registerCharacteristics,
 // which only runs once the device reports its first state.
@@ -63,5 +63,53 @@ describe('OilDiffuserAccessory manufacturer detection', () => {
     test('matches case- and whitespace-insensitively', () => {
         const { instance } = makeDiffuser({}, { manufacturer: ' Geeni ' });
         expect(instance._isGeeni()).toBe(true);
+    });
+});
+
+// ---------------------------------------------------------------------------
+// mist speed
+// ---------------------------------------------------------------------------
+describe('OilDiffuserAccessory mist speed', () => {
+    // Runs the real registration, which is what sets the speed commands.
+    function register(context) {
+        const state = { '1': true };
+        const { instance, accessory, device } = makeInstance(OilDiffuserAccessory, state, { colorFunction: 'HEXHSB', ...context });
+        accessory.getServiceById = jest.fn(() => {
+            const chars = new Map();
+            return {
+                getCharacteristic: jest.fn(type => {
+                    if (!chars.has(type)) chars.set(type, makeMockCharacteristic());
+                    return chars.get(type);
+                }),
+            };
+        });
+        instance._checkServiceName = jest.fn();
+        instance._registerCharacteristics(state);
+        return { instance, device };
+    }
+
+    test.each([
+        ['BelleLife', ['interval', 'small', 'large']],
+        ['Geeni', ['2', '1']],
+        ['Asakuki', ['small', 'big']],
+        ['Generic', ['2', '1']],
+    ])('%s: each slider step sends the command it is read back from', (manufacturer, commands) => {
+        const { instance } = register({ manufacturer });
+        const steps = commands.map((_, i) => i + 1);
+        expect(steps.map(step => instance.convertRotationSpeedFromHomeKitToTuya(step))).toEqual(commands);
+        expect(commands.map(command => instance.convertRotationSpeedFromTuyaToHomeKit(command))).toEqual(steps);
+    });
+
+    test('an unlisted brand uses its cmdInterval and cmdContinuous overrides', () => {
+        const { instance } = register({ manufacturer: 'Generic', cmdInterval: 'low', cmdContinuous: 'high' });
+        expect(instance.convertRotationSpeedFromHomeKitToTuya(1)).toBe('low');
+        expect(instance.convertRotationSpeedFromHomeKitToTuya(2)).toBe('high');
+    });
+
+    test('moving the slider on an unlisted brand reaches the device', async () => {
+        const { instance, device } = register({ manufacturer: 'Generic' });
+        instance.characteristicRotationSpeed.value = 1;
+        await instance.setRotationSpeed(2);
+        expect(device.update).toHaveBeenCalledWith({ '2': '1' });
     });
 });
