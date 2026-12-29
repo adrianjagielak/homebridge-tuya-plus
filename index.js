@@ -778,10 +778,28 @@ class TuyaLan {
       accessory.displayName = deviceConfig.name;
     }
 
-    this.cachedAccessories.set(
-      deviceConfig.UUID,
-      new Accessory(this, accessory, device, !isCached),
+    try {
+      this.cachedAccessories.set(
+        deviceConfig.UUID,
+        new Accessory(this, accessory, device, !isCached),
+      );
+    } catch (ex) {
+      this.reportSetupFailure(device, ex);
+    }
+  }
+
+  // Accessories throw when a device's settings can't be used. Left uncaught, one
+  // such device would stop Homebridge, and every other accessory with it.
+  reportSetupFailure(device, ex) {
+    // The accessory is only half built, so it must not act on state reports.
+    device.removeAllListeners('change');
+    this.log.error(
+      '%s (%s) could not be set up, so it will not work in HomeKit: %s',
+      device.context.name,
+      device.context.id,
+      ex.message,
     );
+    this.log.debug(ex.stack);
   }
 
   // Runs on every start, not only for new accessories: a cached accessory would
