@@ -168,6 +168,15 @@ describe.each([
     });
 });
 
+test('a light with older data points keeps the scales that come with its colorFunction', async () => {
+    const { device, report, get, values } = start('RGBTWLight', { colorFunction: 'HSB' });
+    report({ 20: false, 22: 500 });
+    report({ 1: true, 2: 'white', 3: 500, 4: 500, 5: '00f003e803e8' });
+    expect(values('On', 'Brightness')).toEqual([true, 49]);
+    await get('Brightness').write(75);
+    expect(device.update.mock.calls).toEqual([[{ 3: 754 }]]);
+});
+
 test.each([
     ['RGBTWLight', { 1: true, 2: 'white', 3: 255, 4: 255, 5: '00ff000078ffff' }, { 3: 140 }],
     ['TWLight', { 1: true, 2: 255, 3: 255 }, { 2: 140 }],
