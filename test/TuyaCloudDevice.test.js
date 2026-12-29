@@ -41,6 +41,25 @@ describe('TuyaCloudDevice', () => {
         expect(api.getStatus).toHaveBeenCalledWith('dev1');
     });
 
+    test('reports everything it reads, changed or not, with the time the read began', async () => {
+        const api = makeApi();
+        const dev = makeDevice(api);
+        const reports = [];
+        dev.on('report', (dps, takenAt) => reports.push({dps, takenAt}));
+        api.getStatus.mockImplementation(async () => {
+            await new Promise(resolve => setTimeout(resolve, 20));
+            return [{code: 'switch_1', value: false}];
+        });
+
+        for (const read of [() => dev._connect(), () => dev._refreshState(), () => dev._catchupOnce()]) {
+            reports.length = 0;
+            const before = performance.now();
+            await read();
+            expect(reports).toEqual([{dps: {switch_1: false}, takenAt: expect.any(Number)}]);
+            expect(reports[0].takenAt).toBeLessThan(before + 15);
+        }
+    });
+
     test('update sends code/value commands and does NOT mutate local state', async () => {
         const api = makeApi();
         const dev = makeDevice(api);

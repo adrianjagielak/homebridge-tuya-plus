@@ -319,3 +319,22 @@ describe('TuyaCloudApi — HTTP trace (debug.logCloudHttp)', () => {
         expect(line).not.toContain('SIGN_SECRET_VALUE');
     });
 });
+
+describe('TuyaCloudApi — connection problems', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    test('a response that is cut off fails instead of never being answered', async () => {
+        const response = Object.assign(new EventEmitter(), {statusCode: 200, setEncoding: () => {}});
+        const request = Object.assign(new EventEmitter(), {setTimeout: () => {}, end: () => {}});
+        jest.spyOn(https, 'request').mockImplementation((options, onResponse) => {
+            process.nextTick(() => {
+                onResponse(response);
+                response.emit('data', '{"succ');
+                response.emit('close');
+            });
+            return request;
+        });
+        const api = new TuyaCloudApi({accessId: 'id', accessKey: 'key', log: {debug: () => {}}});
+        await expect(api._httpsRequest('GET', '/v1.0/x', {})).rejects.toThrow('lost during the response');
+    });
+});

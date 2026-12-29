@@ -48,18 +48,19 @@ function makeHarness(state = {}, context = {}, accessoryContext = {}) {
     };
     const log = Object.assign(jest.fn(), { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() });
     const platform = { log, api: { hap: HAP, versionGreaterOrEqual: () => false }, registerPlatformAccessories: jest.fn() };
-    const changeHandlers = [];
+    const handlers = { report: [], change: [] };
     const device = {
         connected: true,
         state: { ...state },
         context: { name: 'Boiler', id: '12345678abcdef', type: 'watervalve', version: '3.5', ...context },
         update: jest.fn(function (dps) { return true; }),
-        on: jest.fn((ev, fn) => { if (ev === 'change') changeHandlers.push(fn); }),
+        on: jest.fn((ev, fn) => { if (handlers[ev]) handlers[ev].push(fn); }),
         once: jest.fn(),
         _connect: jest.fn(),
         emitChange(changes) {
+            handlers.report.forEach(h => h(changes));
             Object.assign(this.state, changes);
-            changeHandlers.forEach(h => h(changes, this.state));
+            handlers.change.forEach(h => h(changes, this.state));
         },
     };
     const instance = new ValveAccessory(platform, accessory, device, false);
@@ -208,14 +209,15 @@ describe('ValveAccessory — native countdown (dpCountdown)', () => {
 describe('ValveAccessory — software timer (no dpCountdown)', () => {
     afterEach(() => jest.useRealTimers());
 
-    test('keeps the Homebridge timer and never writes a countdown', () => {
+    test('keeps the Homebridge timer and never writes a countdown', async () => {
         jest.useFakeTimers();
         const { device, char } = makeHarness({ '1': false }, { defaultDuration: 60 });
 
-        char(Characteristic.InUse)._handlers.change({ newValue: 1 });
-        jest.advanceTimersByTime(60 * 1000);
+        device.emitChange({ '1': true });
+        expect(char(Characteristic.InUse).value).toBe(1);
+        await jest.advanceTimersByTimeAsync(60 * 1000);
 
-        expect(device.update).toHaveBeenCalledWith({ '1': 0 });
+        expect(device.update).toHaveBeenCalledWith({ '1': false });
         expect(device.update.mock.calls.some(([dps]) => '7' in dps)).toBe(false);
     });
 });
