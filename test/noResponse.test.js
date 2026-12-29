@@ -46,6 +46,7 @@ const DEVICES = [
     ['GarageDoor', {}, { 1: true, 2: true }],
     ['SimpleGarageDoor', { partialOpenMs: 1000, showForceSwitches: true }, { 105: 12 }],
     ['SimpleDimmer', {}, { 1: true, 2: 100 }],
+    ['WledDimmer', {}, { 1: true, 2: 255 }],
     ['WledDimmer', { ignoreBrightness: true, presetEffects: [{ id: 3, name: 'Fire' }] }, { 1: true }],
     ['SimpleDimmer2', {}, { 1: true, 2: 100, 3: 100 }],
     ['SimpleBlinds', {}, { 1: 'open' }],
@@ -114,6 +115,8 @@ const isDescription = ({ displayName }) => ['ConfiguredName', 'IsConfigured', 'V
 // is right for these alone, because there is nothing to send to a device.
 const isSetting = ({ displayName }) => ['IsConfigured', 'SetDuration', 'TargetHumidifierDehumidifierState'].includes(displayName);
 const isHandled = characteristic => !!characteristic.setHandler || characteristic.listenerCount('set') > 0;
+// What HomeKit and the plugin keep for themselves, or send to WLED instead.
+const isLocal = ([name, characteristic]) => isSetting(characteristic) || /ConfiguredName|TransitionControl|wledEffect/.test(name);
 // The state of a device, as opposed to constants such as a name.
 const isState = characteristic => isReadable(characteristic) && (has(characteristic, 'ev') || isWritable(characteristic)) && !isDescription(characteristic);
 
@@ -124,6 +127,12 @@ function characteristicsOf({ accessories }, filter = () => true) {
         .flatMap(({ name, subtype, characteristics }) => characteristics.filter(filter)
             .map(characteristic => [[i, name, subtype, characteristic.displayName].filter(part => part !== undefined).join('.'), characteristic])));
 }
+
+// What a control shows already, and something else. HAP refuses a color temperature of 0.
+const valuesFor = ({ displayName, value }) => {
+    if (displayName === 'ColorTemperature') return [200, 300];
+    return [value, typeof value === 'boolean' ? !value : value === 1 ? 0 : 1];
+};
 
 // How requests end: 'ok' or the status of the error.
 const outcome = async request => {
@@ -193,6 +202,23 @@ describe.each(DEVICES)('%s %j', (type, options, state) => {
                 await expect(outcomes(reads, read)).resolves.toEqual(all(reads, 'ok'));
             }
         });
+    });
+});
+
+// The accessory has its own handlers in both cases. A command has to fail even if it
+// asks for what HomeKit shows already: nobody knows whether that is still true.
+describe.each(DEVICES)('%s %j', (type, options, state) => {
+    test.each([
+        ['is set up without any state, because it is out of reach', homebridge => homebridge.report({}, false)],
+        ['is gone after its first report', homebridge => { homebridge.report(state); homebridge.device.connected = false; }],
+    ])('fails every command while the device %s', async (_, begin) => {
+        const homebridge = restart({ type, ...options }, state);
+        begin(homebridge);
+        const isOnlyInHomeKit = ([name]) => options.ignoreBrightness && name.endsWith('.Brightness');
+        const controls = characteristicsOf(homebridge, isWritable).filter(control => !isLocal(control) && !isOnlyInHomeKit(control));
+        for (const i of [0, 1])
+            await expect(outcomes(controls, control => control.write(valuesFor(control)[i]))).resolves.toEqual(all(controls, NO_RESPONSE.hapStatus));
+        expect(homebridge.device.update).not.toHaveBeenCalled();
     });
 });
 
@@ -294,7 +320,7 @@ describe('after the first report', () => {
     test.each([
         ['its next change', device => device.emit('change', {}, device.state)],
         ['its state being confirmed', device => device.emit('readable')],
-        ['a report without anything new', device => device.emit('report', device.state)], // the LAN is back
+        ['the LAN is back', device => device.emit('reachable')], // which isn't a change if its state is the same
     ])('the obstruction sensor of a garage door, which nothing sets, is on No Response only until %s', async (_, confirm) => {
         const homebridge = restart({ type: 'GarageDoor' }, { 1: true, 2: true });
         const obstruction = homebridge.get(Service.GarageDoorOpener, 'ObstructionDetected');
@@ -305,7 +331,7 @@ describe('after the first report', () => {
         homebridge.device.connected = true;
         confirm(homebridge.device);
         await expect(obstruction.read()).resolves.toBe(false);
-        ['change', 'readable', 'report'].forEach(event => expect(homebridge.device.listenerCount(event)).toBe(event === 'change' ? 1 : 0));
+        ['change', 'readable', 'reachable'].forEach(event => expect(homebridge.device.listenerCount(event)).toBe(event === 'change' ? 1 : 0));
     });
 
     // As before: only the main control of a service shows whether anything is behind it.

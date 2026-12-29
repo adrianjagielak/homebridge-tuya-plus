@@ -789,9 +789,13 @@ class TuyaLan {
     });
   }
 
-  // Has to be called before the accessory listens for the first report itself, so that
+  // Has to be called before the accessory listens for the first change itself, so that
   // the placeholders are gone when it sets its own handlers. One that is left would win
   // over what an accessory adds with on('get') or on('set').
+  //
+  // With the cloud as a fallback, a device that is out of reach has a first change too,
+  // just without any state (see TuyaDevice). From then on it's the accessory's handlers
+  // that answer "No Response", as they do whenever the device can't be reached.
   _removePlaceholdersOnFirstReport(device, accessories) {
     this._accessoriesByDevice.set(device, accessories);
     device.once('change', () => {
@@ -828,9 +832,8 @@ class TuyaLan {
       });
       if (device.connected) return;
 
-      // The first report can come while the state isn't certain to be current (see
-      // TuyaDevice). Then the readings nothing sets have to wait until it is.
-      const events = ['change', 'readable', 'report'];
+      // The readings nothing sets have to wait until the state is known to be current.
+      const events = ['change', 'readable', 'reachable'];
       const showReadings = () => {
         if (!device.connected) return;
         events.forEach((event) => device.removeListener(event, showReadings));

@@ -913,11 +913,12 @@ describe('irrigationsystem: "off" at the end of a zone\'s run', () => {
         expect(char(InUse).value).toBe(1);
     });
 
-    test.each(['the zone', 'the whole system'])('turning on %s in HomeKit fails while the device is offline', async tile => {
+    test.each(['the zone', 'the whole system'])('switching %s in HomeKit fails while the device is offline', async tile => {
         const { lan, char, system } = await irrigation();
         lan.disconnect();
         const active = tile === 'the zone' ? char(Active) : system(Active);
         await expect(active.write(1)).rejects.toEqual(expect.any(HAP.HapStatusError));
+        await expect(active.write(0)).rejects.toEqual(expect.any(HAP.HapStatusError));
 
         lan.reconnect();
         await wait(5 * SECOND);

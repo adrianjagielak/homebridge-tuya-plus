@@ -182,6 +182,7 @@ class FakeCharacteristic extends EventEmitter {
 
     _store(newValue, isChange = true) {
         const oldValue = this.value;
+        if (newValue === undefined) newValue = oldValue; // HAP warns about it and keeps the old one
         this.statusCode = 0;
         this.value = newValue;
         if (newValue !== oldValue) this.changes.push([oldValue, newValue]);
