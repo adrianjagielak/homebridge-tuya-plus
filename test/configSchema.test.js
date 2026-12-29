@@ -46,6 +46,10 @@ const classDef = fs.readFileSync(join(ROOT, 'index.js'), 'utf8').match(/const CL
 
 const matches = (text, pattern) => [...new Set([...text.matchAll(pattern)].map(match => match[1]))];
 
+// The Homebridge UI runs these conditions as code. The tests compare their text
+// instead, because Homebridge's plugin checks flag any code that runs text as code.
+const deviceCondition = check => `return model.devices && model.devices[arrayIndices] && ${check};`;
+
 // In the code but never documented, so not offered.
 const UNDOCUMENTED_TYPES = ['doorbell'];
 
@@ -75,13 +79,15 @@ describe('config.schema.json device options', () => {
 
   // Read by the platform rather than an accessory, so the test above misses it.
   test('offers separateAccessories for every type with gangs, except MultiLight, which has no choice', () => {
-    const { condition } = deviceOptions.separateAccessories;
-    const isShown = type => !!new Function('model', 'arrayIndices', condition.functionBody)({ devices: [{ type }] }, [0]);
+    const { functionBody } = deviceOptions.separateAccessories.condition;
+    const shownFor = matches(functionBody, /'(\w+)'/g);
+    expect(functionBody).toBe(deviceCondition(`['${shownFor.join("', '")}'].includes(model.devices[arrayIndices].type)`));
+
     const types = deviceOptions.type.oneOf.map(option => option.enum[0]);
     const withGangs = types.filter(type => fs.existsSync(join(ROOT, 'lib', `${type}Accessory.js`))
       && require(`../lib/${type}Accessory`).getGangs);
     expect(withGangs).toContain('MultiLight');
-    expect(types.filter(isShown).sort()).toEqual(withGangs.filter(type => type !== 'MultiLight').sort());
+    expect(shownFor.sort()).toEqual(withGangs.filter(type => type !== 'MultiLight').sort());
   });
 
   // Switches for developing and testing the plugin: kept when the form is saved,
@@ -91,14 +97,13 @@ describe('config.schema.json device options', () => {
     const switches = matches(fs.readFileSync(join(ROOT, 'index.js'), 'utf8'), /_debugConfig\(\)\.(\w+)/g);
     expect(Object.keys(debug.properties).sort()).toEqual(switches.sort());
 
-    const isShown = ({ condition }, model) => !!new Function('model', 'arrayIndices', condition.functionBody)(model, [0]);
-    expect(isShown(debug, {})).toBe(false);
-    expect(isShown(deviceOptions.fake, { devices: [{}] })).toBe(false);
-    expect(isShown(deviceOptions.fake, { devices: [{ fake: false }] })).toBe(true);
+    // `!== undefined` rather than truthy: a switch set to false has to stay visible too.
+    expect(debug.condition.functionBody).toBe('return model.debug !== undefined;');
+    expect(deviceOptions.fake.condition.functionBody)
+      .toBe(deviceCondition('model.devices[arrayIndices].fake !== undefined'));
     switches.forEach((name) => {
-      expect(isShown(debug.properties[name], {})).toBe(false);
-      expect(isShown(debug.properties[name], { debug: {} })).toBe(false);
-      expect(isShown(debug.properties[name], { debug: { [name]: false } })).toBe(true);
+      expect(debug.properties[name].condition.functionBody)
+        .toBe(`return model.debug && model.debug.${name} !== undefined;`);
     });
   });
 
