@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const program = require('commander');
 const {findConfigPath, listLights, selectLight, findLanGroups, lanGroupSnippet} = require('../lib/LanGroupDiscovery');
+const {describeError} = require('../lib/LogRedaction');
 
 let captureFile;
 
@@ -35,7 +36,7 @@ function readConfig() {
     try {
         return {configPath, config: JSON.parse(fs.readFileSync(configPath, 'utf8'))};
     } catch (error) {
-        return fail(`Unable to read ${configPath}: ${error.code === 'EACCES' ? 'permission denied (try running with sudo)' : error.message}`);
+        return fail(`Unable to read ${configPath}: ${error.code === 'EACCES' ? 'permission denied (try running with sudo)' : describeError(error)}`);
     }
 }
 

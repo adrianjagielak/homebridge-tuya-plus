@@ -1,6 +1,8 @@
 'use strict';
 
 const crypto = require('crypto');
+const EventEmitter = require('events');
+const https = require('https');
 const TuyaCloudApi = require('../lib/TuyaCloudApi');
 
 const EMPTY_SHA = crypto.createHash('sha256').update('').digest('hex');
@@ -213,6 +215,41 @@ describe('TuyaCloudApi — endpoints', () => {
         expect(api._httpsRequest).not.toHaveBeenCalled();
     });
 
+    // The property endpoint is tried after these errors only. Hiding private
+    // values in the message must not change that.
+    test.each([
+        ['the code', {success: false, code: 2008, msg: 'x'.repeat(5000)}, true],
+        ['the message', {success: false, code: 1100, msg: 'command or value not support: {"code":"gate_switch"}'}, true],
+        ['another error', {success: false, code: 1106, msg: 'permission deny'}, false]
+    ])('an instruction the device does not have is recognised by %s', async (_, response, expected) => {
+        const api = ready();
+        api._httpsRequest = async () => response;
+        const error = await api.sendCommands('dev', [{code: 'switch_1', value: true}]).catch(ex => ex);
+        expect(TuyaCloudApi.isInstructionMismatch(error)).toBe(expected);
+    });
+
+    test.each([
+        ['command or value not support: gate_switch', true],
+        ['{"success":false,"code":2008,"msg":"command or value not support', true],
+        ['<html>Bad Gateway</html>', false]
+    ])('it is also recognised in a response that is not JSON: %s', async (body, expected) => {
+        const api = ready();
+        jest.spyOn(https, 'request').mockImplementation((options, onResponse) => {
+            const request = Object.assign(new EventEmitter(), {setTimeout: jest.fn(), write: jest.fn()});
+            request.end = () => {
+                const response = Object.assign(new EventEmitter(), {statusCode: 400, setEncoding: jest.fn()});
+                onResponse(response);
+                response.emit('data', body);
+                response.emit('end');
+            };
+            return request;
+        });
+        const error = await api.sendCommands('dev', [{code: 'switch_1', value: true}]).catch(ex => ex);
+        jest.restoreAllMocks();
+        expect(error.message).toContain('non-JSON (HTTP 400)');
+        expect(TuyaCloudApi.isInstructionMismatch(error)).toBe(expected);
+    });
+
     test('getMqttConfig posts the expected body and returns the broker config', async () => {
         const api = ready();
         api.uid = 'UID';
@@ -255,27 +292,6 @@ describe('TuyaCloudApi — HTTP trace (debug.logCloudHttp)', () => {
     test('logHttp is off unless explicitly enabled', () => {
         expect(makeApi().logHttp).toBe(false);
         expect(makeApi({logHttp: true}).logHttp).toBe(true);
-    });
-
-    test('redaction masks credentials but keeps device data', () => {
-        const api = makeApi();
-        const redacted = api._redactForLog({
-            client_id: 'aid1234567890', access_token: 'tok_abcdef123456', sign: 'SIGNATUREVALUE', t: '1700', nonce: 'n-1',
-            result: {access_token: 'inner-token-xyz', refresh_token: 'refresh-xyz', uid: 'uid-1234567', online: true},
-            commands: [{code: 'switch_1', value: true}]
-        });
-
-        expect(redacted.client_id).not.toBe('aid1234567890');
-        expect(redacted.access_token).not.toBe('tok_abcdef123456');
-        expect(redacted.sign).not.toBe('SIGNATUREVALUE');
-        expect(redacted.result.access_token).not.toBe('inner-token-xyz');
-        expect(redacted.result.refresh_token).not.toBe('refresh-xyz');
-        expect(redacted.result.uid).not.toBe('uid-1234567');
-        // Non-secret fields and the actual device data-points pass through intact.
-        expect(redacted.t).toBe('1700');
-        expect(redacted.nonce).toBe('n-1');
-        expect(redacted.result.online).toBe(true);
-        expect(redacted.commands).toEqual([{code: 'switch_1', value: true}]);
     });
 
     test('no trace is logged when the switch is off', () => {

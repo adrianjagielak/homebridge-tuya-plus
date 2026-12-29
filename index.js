@@ -4,6 +4,11 @@ const TuyaGateway = require('./lib/TuyaGateway');
 const TuyaDiscovery = require('./lib/TuyaDiscovery');
 const TuyaCloudApi = require('./lib/TuyaCloudApi');
 const TuyaCloudMessaging = require('./lib/TuyaCloudMessaging');
+const {
+  redactText,
+  describeError,
+  describeStack,
+} = require('./lib/LogRedaction');
 
 const OutletAccessory = require('./lib/OutletAccessory');
 const OccupancySensorAccessory = require('./lib/OccupancySensorAccessory');
@@ -470,7 +475,7 @@ class TuyaLan {
             'Failed to discover gateway %s (%s) in time but will connect via %s.',
             gateway.context.name,
             gatewayId,
-            gateway.context.ip,
+            redactText(gateway.context.ip),
           );
           gateway.start();
         } else if (this.cloudApi) {
@@ -499,7 +504,7 @@ class TuyaLan {
             'Failed to discover %s (%s) in time but will connect via %s.',
             tuyaDevice.context.name,
             deviceId,
-            tuyaDevice.context.ip,
+            redactText(tuyaDevice.context.ip),
           );
           tuyaDevice.attachLan({ ip: tuyaDevice.context.ip });
         } else if (tuyaDevice.cloud) {
@@ -614,7 +619,7 @@ class TuyaLan {
       this.log.warn(
         'Discovered a device that has not been configured yet (%s@%s).',
         config.id,
-        config.ip,
+        redactText(config.ip),
       );
 
     if (!this.cloudApi) return bareWarning();
@@ -626,7 +631,7 @@ class TuyaLan {
       this.log.debug(
         'Tuya Cloud lookup for unconfigured device %s failed: %s',
         config.id,
-        ex.message,
+        describeError(ex),
       );
     }
     if (!info || !info.name) return bareWarning();
@@ -640,7 +645,7 @@ class TuyaLan {
       `"${info.name}"`,
       details.length ? ` — ${details.join(', ')}` : '',
       config.id,
-      config.ip,
+      redactText(config.ip),
     );
   }
 
@@ -683,7 +688,7 @@ class TuyaLan {
 
     this.log.info(
       'Tuya Cloud fallback enabled via %s.',
-      this.cloudApi.endpoint,
+      redactText(this.cloudApi.endpoint),
     );
   }
 
@@ -892,9 +897,9 @@ class TuyaLan {
       '%s (%s) could not be set up, so it will not work in HomeKit: %s',
       device.context.name,
       device.context.id,
-      ex.message,
+      describeError(ex),
     );
-    this.log.debug(ex.stack);
+    this.log.debug(describeStack(ex));
   }
 
   _getAccessoryInformation(deviceConfig) {
