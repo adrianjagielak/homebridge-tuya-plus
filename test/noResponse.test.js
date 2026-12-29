@@ -301,6 +301,26 @@ describe('a value the device has not reported', () => {
         expect(homebridge.log.warn).not.toHaveBeenCalled();
     });
 
+    // HAP kept the last speed for one that is unknown, but only after a warning.
+    test.each([
+        ['a purifier in auto mode keeps its last speed', { type: 'AirPurifier', manufacturer: 'Proscenic', noRotationSpeed: true, fanSpeedSteps: 3 }, 'AirPurifier', [{ 1: true, 4: 'high' }, { 4: 'auto' }], [68, 68]],
+        ['a purifier without fanSpeedSteps shows 0 then', { type: 'AirPurifier', manufacturer: 'Proscenic', noRotationSpeed: true }, 'AirPurifier', [{ 1: true, 4: 'high' }, { 4: 'auto' }], [68, 0]],
+        ['an oil diffuser shows a new speed', { type: 'OilDiffuser' }, 'HumidifierDehumidifier', [{ 1: true, 2: '1' }, { 2: '2' }], [2, 1]],
+        ['an oil diffuser with named speeds as well', { type: 'OilDiffuser', manufacturer: 'BelleLife', maxSpeed: 3 }, 'HumidifierDehumidifier', [{ 1: true, 2: 'small' }, { 2: 'large' }], [2, 3]],
+        ['an oil diffuser keeps its last speed if the new one is unknown', { type: 'OilDiffuser' }, 'HumidifierDehumidifier', [{ 1: true, 2: '1' }, { 2: '7' }], [2, 2]],
+    ])('%s', async (_, config, service, reports, speeds) => {
+        const homebridge = startDevice(config);
+        const speed = homebridge.get(Service[service], 'RotationSpeed');
+        const shown = [];
+        for (const changes of reports) {
+            homebridge.report(changes);
+            if (config.type === 'OilDiffuser') expect(speed.value).toBe(speeds[shown.length]);
+            shown.push(await speed.read());
+        }
+        expect(shown.map(Number)).toEqual(speeds);
+        expect(speed.warnings).toEqual([]);
+    });
+
     test('a heater that is as warm as it should be shows no missing state', async () => {
         const homebridge = startDevice({ type: 'SimpleHeater' });
         homebridge.report({ 1: true, 2: 21, 3: 21 });
