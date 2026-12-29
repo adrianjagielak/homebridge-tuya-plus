@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 const YAML = require('yaml');
-const fs = require('fs-extra');
+const fs = require('fs');
 const path = require('path');
 const program = require('commander');
 const crypto = require('crypto');
