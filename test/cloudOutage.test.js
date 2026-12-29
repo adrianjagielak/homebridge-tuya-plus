@@ -183,6 +183,21 @@ describe('a lost cloud connection', () => {
         expect(api.sendCommands).toHaveBeenCalledWith('dev1', [{code: 'stop', value: true}]);
     });
 
+    test('a report from before the outage is not confirmed by a read during it', async () => {
+        const api = makeApi([]);
+        api.getShadowProperties = jest.fn().mockResolvedValue([{code: 'switch', dp_id: 1, value: false}]);
+        const {device, messaging} = await makeDevice({api});
+        messaging.report(status(false));
+        messaging.lose();
+        await device.update({switch: true});
+        await jest.advanceTimersByTimeAsync(10000); // the reads after a command
+        messaging.restore();
+        expect(device.canRead('switch')).toBe(false);
+        expect(device.canRead('1')).toBe(false);
+        await settle();
+        expect(device.canRead('switch')).toBe(true);
+    });
+
     test('a value that was first read during the outage is unknown until it was read again', async () => {
         const battery = [{code: 'battery_percentage', value: 80}];
         const {device, api, messaging} = await makeDevice({api: makeApi(battery)});
@@ -302,6 +317,47 @@ test('a data-point map that was not available at first is learned after an outag
     await settle();
     messaging.report([{'1': 'alarm'}]);
     expect(device.state).toMatchObject({'1': 'alarm', smoke_sensor_status: 'alarm'});
+});
+
+describe.each([
+    ['code', undefined, {'1': 'alarm'}],
+    ['number', '1', {code: 'smoke_sensor_status', value: 'alarm'}]
+])('a sensor that is configured by %s and gets reports the other way', (_, dpSmoke, alarmReport) => {
+    const properties = value => [{code: 'smoke_sensor_status', dp_id: 1, value}];
+
+    // The number of the code only turns up in a read that runs into another gap.
+    async function setUp({reportsBeforeGap}) {
+        const api = makeApi([{code: 'smoke_sensor_status', value: 'normal'}]);
+        api.getShadowProperties = jest.fn().mockResolvedValueOnce(null);
+        const {device, messaging} = await makeDevice({api, connect: false, ...(dpSmoke && {dpSmoke})});
+        const accessory = makeMockAccessory();
+        const find = mockServicesByType(accessory, [HAP.Service.SmokeSensor]);
+        new SmokeSensorAccessory(makeMockPlatform(), accessory, device, false);
+        await settle();
+        messaging.lose();
+        let finishRead;
+        api.getShadowProperties.mockReturnValueOnce(new Promise(resolve => { finishRead = resolve; }));
+        api.getShadowProperties.mockReturnValue(new Promise(() => {}));
+        messaging.restore();
+        await settle();
+        if (reportsBeforeGap) messaging.report([alarmReport]);
+        messaging.emit('online');
+        if (!reportsBeforeGap) messaging.report([alarmReport]);
+        finishRead(properties('normal'));
+        await settle();
+        return find(HAP.Service.SmokeSensor, HAP.Characteristic.SmokeDetected);
+    }
+
+    test('shows an alarm that was reported since the last gap', async () => {
+        const smoke = await setUp({reportsBeforeGap: false});
+        expect(smoke.updateValue).toHaveBeenLastCalledWith(1);
+        await expect(smoke.get()).resolves.toBe(1);
+    });
+
+    test('does not trust an alarm that was reported before it', async () => {
+        const smoke = await setUp({reportsBeforeGap: true});
+        await expect(smoke.get()).rejects.toMatchObject({hapStatus: -70402});
+    });
 });
 
 test('a smoke sensor shows the alarm of its second code while the first one is unknown', async () => {
