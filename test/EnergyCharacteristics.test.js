@@ -67,6 +67,12 @@ describe('EnergyCharacteristics', () => {
         expect(instance._props.format).toBe(HAP.Formats.FLOAT);
     });
 
+    test('every characteristic is readable and notifies', () => {
+        for (const Cls of Object.values(chars)) {
+            expect(new Cls()._props.perms).toEqual(['pr', 'ev']);
+        }
+    });
+
     test('all UUIDs are unique', () => {
         const uuids = Object.values(chars).map(Cls => Cls.UUID);
         expect(new Set(uuids).size).toBe(uuids.length);
