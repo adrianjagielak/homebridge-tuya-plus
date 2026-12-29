@@ -731,3 +731,213 @@ describe('graceful disconnect handling', () => {
         expect(device.connected).toBe(false);
     });
 });
+
+// Every connection attempt has to start clean. A timer, an event or half a
+// message left over from the one before used to cut or cripple a healthy
+// connection, up to 30 seconds after the attempt it belonged to had failed.
+describe('reconnecting', () => {
+    const net = require('net');
+    const VERSIONS = ['3.1', '3.3', '3.4', '3.5'];
+    const NEGOTIATING_VERSIONS = ['3.4', '3.5'];
+    const CONNECT_TIMEOUT = 30000;
+    const RETRY_DELAY = 5000;
+    let sockets;
+
+    // Reports a failure in the order Node does: the socket is already destroyed
+    // at 'error', and 'close' comes only after the ticks that 'error' queued.
+    class FakeSocket extends EventEmitter {
+        constructor() {
+            super();
+            this.destroyed = false;
+            this.closeDelay = 0;
+            this.connect = jest.fn(() => { this.destroyed = false; });
+            this.write = jest.fn(() => true);
+            sockets.push(this);
+        }
+
+        setKeepAlive() {}
+
+        setNoDelay() {}
+
+        destroy(err) {
+            if (this.destroyed) return;
+            this.destroyed = true;
+            setTimeout(() => this.emit('close'), this.closeDelay);
+            if (err) process.nextTick(() => this.emit('error', err));
+        }
+
+        fail(code) {
+            this.destroy(Object.assign(new Error(code), {code}));
+        }
+    }
+
+    beforeEach(() => {
+        jest.useFakeTimers();
+        sockets = [];
+        jest.spyOn(net, 'Socket').mockImplementation(() => new FakeSocket());
+    });
+
+    afterEach(() => jest.clearAllTimers());
+
+    const start = version => {
+        const device = makeDevice(version);
+        device.onConnect = jest.fn();
+        device.on('connect', device.onConnect);
+        device._connect();
+        return device;
+    };
+
+    const openTcp = socket => {
+        socket.emit('connect');
+        socket.emit('ready');
+    };
+
+    const negotiationReply = device => {
+        const retcode = Buffer.alloc(4);
+        const answer = Buffer.concat([Buffer.alloc(16, 7), hmac256(KEY, device._tmpLocalKey)]);
+        if (device._protocolVersion >= 3.5) return buildPacket35(KEY, 4, 1, Buffer.concat([retcode, answer]));
+
+        const encrypted = ecbEncrypt(KEY, answer);
+        const header = Buffer.alloc(16);
+        header.writeUInt32BE(0x000055aa, 0);
+        header.writeUInt32BE(4, 8);
+        header.writeUInt32BE(4 + encrypted.length + 36, 12);
+        const body = Buffer.concat([header, retcode, encrypted]);
+        return Buffer.concat([body, hmac256(KEY, body), Buffer.from('0000aa55', 'hex')]);
+    };
+
+    const establish = async (device, socket) => {
+        openTcp(socket);
+        if (device._protocolVersion >= 3.4) socket.emit('data', negotiationReply(device));
+        await Promise.resolve(); // the message queue
+    };
+
+    const sentCommands = (device, socket) => socket.write.mock.calls
+        .map(([frame]) => frame.readUInt32BE(device._protocolVersion >= 3.5 ? 10 : 8));
+
+    const expectStaysConnected = (device, socket, connects) => {
+        jest.advanceTimersByTime(CONNECT_TIMEOUT - RETRY_DELAY);
+        expect(device.onConnect).toHaveBeenCalledTimes(connects);
+        expect(device.connected).toBe(true);
+        expect(socket.destroyed).toBe(false);
+        expect(sockets[sockets.length - 1]).toBe(socket);
+    };
+
+    test.each(VERSIONS)('%s: the timeout of a refused attempt leaves the next connection alone', async version => {
+        const device = start(version);
+        sockets[0].fail('ECONNREFUSED');
+        jest.advanceTimersByTime(RETRY_DELAY);
+        expect(sockets).toHaveLength(2);
+
+        await establish(device, sockets[1]);
+        expectStaysConnected(device, sockets[1], 1);
+    });
+
+    test.each(NEGOTIATING_VERSIONS)('%s: so does the timeout of an attempt closed before the key negotiation', async version => {
+        const device = start(version);
+        openTcp(sockets[0]);
+        sockets[0].emit('end');
+        jest.advanceTimersByTime(RETRY_DELAY);
+        expect(sockets).toHaveLength(2);
+
+        await establish(device, sockets[1]);
+        expectStaysConnected(device, sockets[1], 1);
+    });
+
+    test.each(NEGOTIATING_VERSIONS)('%s: half a message does not swallow the key negotiation of the next connection', async version => {
+        const device = start(version);
+        await establish(device, sockets[0]);
+        sockets[0].emit('data', negotiationReply(device).slice(0, 20));
+        sockets[0].emit('end');
+        jest.advanceTimersByTime(RETRY_DELAY);
+
+        await establish(device, sockets[1]);
+        expectStaysConnected(device, sockets[1], 2);
+    });
+
+    test.each(VERSIONS)('%s: the late close of a reset connection leaves the immediate reconnect alone', async version => {
+        const device = start(version);
+        const [socket] = sockets;
+        await establish(device, socket);
+
+        // The device is back at once, before Node has got to the old 'close'.
+        socket.connect.mockImplementation(() => {
+            socket.destroyed = false;
+            process.nextTick(() => openTcp(socket));
+        });
+        socket.write.mockClear();
+        socket.fail('EPIPE');
+        jest.advanceTimersByTime(1);
+        if (device._protocolVersion >= 3.4) socket.emit('data', negotiationReply(device));
+        await Promise.resolve();
+
+        expect(socket.connect).toHaveBeenCalledTimes(2);
+        expect(sentCommands(device, socket)).toEqual(device._protocolVersion >= 3.4 ? [3, 5, 16] : [10]);
+        expect(socket._pinger).toBeTruthy();
+        expectStaysConnected(device, socket, 2);
+    });
+
+    // A process that is busy for longer than the retry delay runs the retry first.
+    describe('before the failed socket has closed', () => {
+        const retryBeforeClose = version => {
+            const device = start(version);
+            sockets[0].closeDelay = RETRY_DELAY + 10;
+            sockets[0].fail('ECONNREFUSED');
+            jest.advanceTimersByTime(RETRY_DELAY);
+            expect(sockets).toHaveLength(2);
+            return device;
+        };
+
+        test.each(VERSIONS)('%s: the new connection stays up', async version => {
+            const device = retryBeforeClose(version);
+            await establish(device, sockets[1]);
+            expectStaysConnected(device, sockets[1], 1);
+        });
+
+        test.each(VERSIONS)('%s: a new attempt that hangs is still given up and retried', version => {
+            const device = retryBeforeClose(version);
+            if (device._protocolVersion >= 3.4) openTcp(sockets[1]);
+            jest.advanceTimersByTime(CONNECT_TIMEOUT - 1);
+            expect(sockets[1].destroyed).toBe(false);
+            jest.advanceTimersByTime(1);
+            expect(sockets[1].destroyed).toBe(true);
+            jest.advanceTimersByTime(RETRY_DELAY);
+            expect(sockets).toHaveLength(3);
+        });
+    });
+
+    test.each(VERSIONS)('%s: an attempt that hangs is given up and retried, every time', version => {
+        const device = start(version);
+
+        for (let attempt = 1; attempt <= 3; attempt++) {
+            const socket = sockets[attempt - 1];
+            if (device._protocolVersion >= 3.4) openTcp(socket); // hangs in the key negotiation instead
+            jest.advanceTimersByTime(CONNECT_TIMEOUT - 1);
+            expect(socket.destroyed).toBe(false);
+            jest.advanceTimersByTime(1);
+            expect(socket.destroyed).toBe(true);
+            expect(device.connected).toBe(false);
+
+            jest.advanceTimersByTime(RETRY_DELAY - 1);
+            expect(sockets).toHaveLength(attempt);
+            jest.advanceTimersByTime(1);
+            expect(sockets).toHaveLength(attempt + 1);
+        }
+    });
+
+    test.each(VERSIONS)('%s: so is an immediate reconnect that hangs', async version => {
+        const device = start(version);
+        const [socket] = sockets;
+        await establish(device, socket);
+
+        socket.fail('ECONNRESET');
+        jest.advanceTimersByTime(0);
+        expect(socket.connect).toHaveBeenCalledTimes(2);
+        if (device._protocolVersion >= 3.4) openTcp(socket);
+
+        jest.advanceTimersByTime(CONNECT_TIMEOUT);
+        expect(socket.destroyed).toBe(true);
+        jest.advanceTimersByTime(RETRY_DELAY);
+        expect(sockets).toHaveLength(2);
+    });
+});

@@ -89,6 +89,32 @@ describe('TuyaGateway — connection', () => {
         }
     });
 
+    test('does not send pending queries while a new connection negotiates its key', () => {
+        jest.useFakeTimers();
+        try {
+            const gateway = makeGateway();
+            gateway.addSubDevice({cid: 'aa', name: 'A'});
+            gateway.addSubDevice({cid: 'bb', name: 'B'});
+            gateway.start({ip: '10.0.0.39', version: '3.5'});
+            const {connection} = gateway;
+            connection.session_key = Buffer.from('first session key');
+            connect(gateway);
+            jest.advanceTimersByTime(0);
+            expect(connection.querySubDevice.mock.calls).toEqual([['aa']]);
+
+            connection.session_key = null; // reset, and TCP is up again
+            jest.advanceTimersByTime(1000);
+            expect(connection.querySubDevice.mock.calls).toEqual([['aa']]);
+
+            connection.session_key = Buffer.from('second session key');
+            connect(gateway);
+            jest.advanceTimersByTime(1000);
+            expect(connection.querySubDevice.mock.calls).toEqual([['aa'], ['aa'], ['bb']]);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
     test('stop() cancels pending queries', () => {
         jest.useFakeTimers();
         try {
