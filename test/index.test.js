@@ -54,7 +54,12 @@ const makeHap = () => ({
     Formats: {FLOAT: 'float', UINT32: 'uint32', UINT16: 'uint16'},
     Perms: {PAIRED_READ: 'pr', PAIRED_WRITE: 'pw', NOTIFY: 'ev'},
     Categories: {OTHER: 1, SWITCH: 8, SPRINKLER: 28},
-    Service: {AccessoryInformation: {UUID: '3E'}},
+    Service: {
+        AccessoryInformation: {UUID: '3E'},
+        CameraRTPStreamManagement: {UUID: '110'},
+        Microphone: {UUID: '112'},
+        Speaker: {UUID: '113'},
+    },
     uuid: {generate: s => 'uuid:' + s}
 });
 
@@ -371,6 +376,38 @@ describe('TuyaLan — restoring cached energy characteristics', () => {
 
         expect(volts.props.perms).toEqual(['pr', 'ev']);
         expect(name.props.perms).toEqual(['pr']);
+    });
+});
+
+describe('TuyaLan — restored accessories before their device connects', () => {
+    const makeCharacteristic = perms => ({UUID: '25', displayName: 'On', props: {perms}, updateValue: jest.fn()});
+
+    function restore(services) {
+        const PlatformAccessory = function() {};
+        let cls;
+        factory({platformAccessory: PlatformAccessory, hap: makeHap(), registerPlatform: (n, p, c) => { cls = c; }});
+        const platform = new cls(makeLog(), {devices: [SW()]}, makeApi());
+        platform.configureAccessory(Object.assign(new PlatformAccessory(), {UUID: platform._expectedUUIDs[0], services}));
+    }
+
+    test('show No Response through the first controllable characteristic of each service', () => {
+        const readOnly = makeCharacteristic(['pr', 'ev']);
+        const on = makeCharacteristic(['pr', 'pw', 'ev']);
+        const brightness = makeCharacteristic(['pr', 'pw', 'ev']);
+        const second = makeCharacteristic(['ev', 'pr', 'pw']);
+        restore([
+            {UUID: '43', characteristics: [readOnly, on, brightness]},
+            {UUID: '47', characteristics: [second]},
+        ]);
+
+        [on, second].forEach(({updateValue}) => expect(updateValue).toHaveBeenCalledWith(expect.any(Error)));
+        [readOnly, brightness].forEach(({updateValue}) => expect(updateValue).not.toHaveBeenCalled());
+    });
+
+    test.each([['stream', '110'], ['microphone', '112'], ['speaker', '113']])('leave a camera\'s %s alone, since no device state would clear the fault', (_, UUID) => {
+        const characteristic = makeCharacteristic(['pr', 'pw', 'ev']);
+        restore([{UUID, characteristics: [characteristic]}]);
+        expect(characteristic.updateValue).not.toHaveBeenCalled();
     });
 });
 
