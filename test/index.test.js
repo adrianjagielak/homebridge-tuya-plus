@@ -122,6 +122,18 @@ describe('TuyaLan — cloud session setup', () => {
         expect(propsFor('bf11111111111111').cloudApi).toBeUndefined();
     });
 
+    test('a cloud block with only the settings form defaults counts as no cloud config', () => {
+        const platform = run({cloud: {region: 'us', schema: 'tuyaSmart'}, devices: [SW()]});
+        expect(TuyaCloudApi).not.toHaveBeenCalled();
+        expect(platform.log.error).not.toHaveBeenCalled();
+    });
+
+    test('a half-filled cloud block is reported', () => {
+        const platform = run({cloud: {accessId: 'aid', region: 'us'}, devices: [SW()]});
+        expect(TuyaCloudApi).not.toHaveBeenCalled();
+        expect(platform.log.error).toHaveBeenCalledWith(expect.stringContaining('missing accessId/accessKey'));
+    });
+
     test('a top-level cloud block creates the single shared session', () => {
         run({cloud: CLOUD, devices: [SW()]});
         expect(TuyaCloudApi).toHaveBeenCalledTimes(1);
