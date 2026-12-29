@@ -80,9 +80,42 @@ describe('CustomMultiLightAccessory', () => {
         ]);
     });
 
-    test('rejects a malformed channel definition', () => {
-        const { instance } = make(CustomMultiLightAccessory, { outlets: [{ name: 'No DP' }] });
-        expect(() => instance._verifyCachedPlatformAccessory()).toThrow(/malformed/);
+    describe('`lights` as another name for `outlets`', () => {
+        const LIGHTS = [{ name: 'Porch', dp: 3 }];
+        const channelsFor = (AccessoryClass, context) => {
+            const { instance, accessory, device } = make(AccessoryClass);
+            delete device.context.outlets;
+            Object.assign(device.context, context);
+            instance._verifyCachedPlatformAccessory();
+            return accessory.services.map(s => [s.subtype, s.displayName]);
+        };
+
+        test.each([
+            ['missing', {}],
+            ['empty', { outlets: [] }],
+        ])('is used when outlets is %s', (_, context) => {
+            expect(channelsFor(CustomMultiLightAccessory, { ...context, lights: LIGHTS }))
+                .toEqual([['light 3', 'Porch - Hallway']]);
+        });
+
+        test('never overrides configured outlets', () => {
+            expect(channelsFor(CustomMultiLightAccessory, { outlets: CHANNELS, lights: LIGHTS }))
+                .toEqual([['light 1', 'Ceiling - Hallway'], ['light 2', 'LED - Hallway']]);
+        });
+
+        test('still rejects a config with neither list', () => {
+            expect(() => channelsFor(CustomMultiLightAccessory, {})).toThrow(/outlets definition is missing/);
+        });
+
+        test('is not picked up by CustomMultiOutlet', () => {
+            expect(() => channelsFor(CustomMultiOutletAccessory, { lights: LIGHTS })).toThrow(/outlets definition is missing/);
+        });
+    });
+
+    test('names the malformed channel definition it rejects', () => {
+        const { instance } = make(CustomMultiLightAccessory, { outlets: [CHANNELS[0], { name: 'No DP' }] });
+        expect(() => instance._verifyCachedPlatformAccessory())
+            .toThrow('The outlet definition #2 is missing or is malformed: {"name":"No DP"}');
     });
 
     describe('channel control', () => {

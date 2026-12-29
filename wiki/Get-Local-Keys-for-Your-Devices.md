@@ -36,7 +36,9 @@ Go to https://iot.tuya.com and click Sign Up
 
 ![create](https://user-images.githubusercontent.com/82495132/120384789-7a468380-c2db-11eb-9770-8bdd41d65a3a.png)
 
-* Make sure you pick smart home PAAS and the correct region, this affects whether you will be able to access your devices in the following steps. Click create
+* Pick smart home PAAS as the development method
+* Pick the data center that serves your app account's region, otherwise your devices won't show up in the following steps. The app shows the region under Me > Settings > Account and Security > Region, and Tuya lists [which data center serves which country](https://developer.tuya.com/en/docs/iot/oem-app-data-center-distributed?id=Kafi0ku9l07qb)
+* Click create
 
 ![createproject](https://user-images.githubusercontent.com/82495132/120386067-04431c00-c2dd-11eb-93ff-27371397e1e2.png)
 
@@ -54,6 +56,7 @@ Go to https://iot.tuya.com and click Sign Up
 ![scan2](https://user-images.githubusercontent.com/82495132/120385375-2f793b80-c2dc-11eb-9343-c579fc288962.png)
 
 * Confirm the sign in
+* If no devices show up, switch to another data center in the top right corner of the project's Devices page
 
 ## 6 - Get the keys for your devices
 * Go to the device list tab
@@ -73,5 +76,15 @@ Go to https://iot.tuya.com and click Sign Up
 
 ![localkey](https://user-images.githubusercontent.com/484912/204113337-81ebe3c3-5f3a-4854-a069-aa929bfb145d.png)
 
-## 7 - Video Tutorial
-* [YouTube](https://youtu.be/FpY-xsY-pZ8)
+### All keys at once with TinyTuya
+If you have many devices, [TinyTuya](https://github.com/jasonacox/tinytuya) (needs Python 3) can fetch every key in one go. After step 5, install it and run:
+
+```sh
+python -m tinytuya wizard
+```
+
+Enter the Access ID and Access Secret from your project's Overview tab, a device ID (or `scan` to find one on your network) and your data center's region code. The wizard prints the name, ID and key of each device and saves them to `devices.json`. The files it writes contain your keys and project credentials, so keep them private.
+
+## When you need to come back
+* **You removed a device from the app and added it again.** That gives it a new local key, so repeat step 6 and update `key` in the plugin's config.
+* **Requests on the Tuya site or the wizard start failing.** The free IoT Core subscription expires, after one month the first time. [Extend it](https://iot.tuya.com/cloud/products/detail?abilityId=1442730014117204014&id=p1668587814138nv4h3n&abilityAuth=0&tab=1) to fetch more keys. Devices controlled over the LAN keep working without it; the [cloud fallback](Tuya-Cloud-Setup.md) doesn't.

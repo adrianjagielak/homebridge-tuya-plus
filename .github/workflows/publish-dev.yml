@@ -1,4 +1,5 @@
 name: Publish to npm (dev + PR test builds)
+run-name: "${{ inputs.pr_number && format('Test build of PR #{0}', inputs.pr_number) || '' }}"
 
 # This workflow publishes two kinds of UNSTABLE builds to npm, plus stable
 # releases: a push to `main` that bumps package.json's version (a release
@@ -43,9 +44,11 @@ name: Publish to npm (dev + PR test builds)
 #   * npm allows only ONE trusted publisher per package, so BOTH paths must run
 #     from this file and use `environment: npm-dev` to authenticate. (The PR
 #     path needs no extra npm/GitHub setup beyond the existing dev config.)
-#   * The `dev` path never runs on `pull_request`; the PR path runs on
-#     `issue_comment`, which always uses the workflow file from `main` — a PR
-#     cannot alter this file to change what runs.
+#   * The `dev` path never runs on `pull_request`. The PR path starts on
+#     `issue_comment`, which only checks the commenter and then starts a
+#     `workflow_dispatch` run on `main` to do the work, because npm rejects
+#     publishing from `issue_comment` runs. Both always use the workflow file
+#     from `main` — a PR cannot alter this file to change what runs.
 #   * Untrusted PR code is fenced off from the publishing credential:
 #       - `pr-test` checks out and runs the PR's code (npm ci / lint / test)
 #         but is UNPRIVILEGED: `contents: read`, no secrets, no id-token, and
@@ -56,8 +59,12 @@ name: Publish to npm (dev + PR test builds)
 #         while the credential is present. It only packs + uploads the tarball.
 #       - The OIDC token is scoped to THIS package, so a PR that renames the
 #         package in package.json cannot hijack a different one (publish fails).
-#       - The head SHA is resolved once, up front, and pinned for every later
-#         job, so a push landed after `/publish` cannot swap in different code.
+#       - The head SHA is pinned when `/publish` is read. The started run
+#         refuses to continue if the PR's head is no longer that commit, so a
+#         push landed after `/publish` cannot swap in different code.
+#       - `pr-test` runs PR code on `main`'s ref, where it could plant a poisoned
+#         Actions cache. No job in this file may restore a cache
+#         (`package-manager-cache: false`).
 #   * Comment/reaction jobs use a write-scoped token but check out NO PR code.
 #
 # ---------------------------------------------------------------------------
@@ -69,13 +76,25 @@ name: Publish to npm (dev + PR test builds)
 #        Workflow filename: publish-dev.yml
 #        Environment:       npm-dev
 #   2. GitHub repo Settings -> Environments -> `npm-dev`, deployment branches
-#      restricted to `main` (optional: required reviewer). The PR path runs on
-#      `main`'s ref too, so this restriction is satisfied for both paths.
+#      restricted to `main` (optional: required reviewer). The PR path is
+#      started on `main` too, so this restriction is satisfied for both paths.
 
 on:
   push:
     branches: [main]
+  # Without a PR number: a dev build. With one: a test build of that PR, which is
+  # how `/publish` starts it (it can also be started by hand).
   workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "PR to publish a test build of (leave empty for a dev build)"
+        type: string
+      head_sha:
+        description: "Only publish if the PR's head is still this commit (optional)"
+        type: string
+      comment_id:
+        description: "Comment that asked for the build (set by /publish)"
+        type: string
   # Maintainer types `/publish` on a PR to cut a test build of that PR.
   issue_comment:
     types: [created]
@@ -86,22 +105,30 @@ permissions:
 
 # Serialize per lane, never cancel an in-flight publish: `publish-dev` for the
 # dev path, `publish-pr-<N>` per PR for the PR path (so they don't block).
+# Comments only start a run, so they never wait. `queue: max` keeps every waiting
+# run; by default a newer push cancels the one waiting before it, and if that is
+# a release commit its version never reaches npm.
 concurrency:
-  group: ${{ github.event_name == 'issue_comment' && format('publish-pr-{0}', github.event.issue.number) || 'publish-dev' }}
+  group: >-
+    ${{ github.event_name == 'issue_comment' && format('publish-comment-{0}', github.run_id)
+    || inputs.pr_number && format('publish-pr-{0}', inputs.pr_number)
+    || 'publish-dev' }}
   cancel-in-progress: false
+  queue: max
 
 jobs:
   # ===========================================================================
-  # DEV PATH — push to main / manual dispatch. (Behavior unchanged.)
+  # DEV PATH — push to main / manual dispatch without a PR number.
   # ===========================================================================
   test:
-    if: github.event_name != 'issue_comment'
+    if: github.event_name != 'issue_comment' && !inputs.pr_number
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
+          package-manager-cache: false
       - run: npm ci
       - run: npm run lint
       - run: npm run test
@@ -110,14 +137,14 @@ jobs:
   # computes the dev version. Kept out of the `publish` job so no extra work
   # runs while the OIDC publishing permission is present.
   prepare:
-    if: github.event_name != 'issue_comment'
+    if: github.event_name != 'issue_comment' && !inputs.pr_number
     runs-on: ubuntu-latest
     outputs:
       should_publish: ${{ steps.check.outputs.should_publish }}
       version: ${{ steps.ver.outputs.version }}
     steps:
       # Full history so we can read package.json from before this push.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -160,7 +187,7 @@ jobs:
   publish:
     needs: [test, prepare]
     # Dev path only, and skip release commits (version bumped in this push).
-    if: github.event_name != 'issue_comment' && needs.prepare.outputs.should_publish == 'true'
+    if: github.event_name != 'issue_comment' && !inputs.pr_number && needs.prepare.outputs.should_publish == 'true'
     runs-on: ubuntu-latest
     # Bind this environment in repo Settings to the `main` branch so that
     # only main can ever reach the publish step.
@@ -169,12 +196,13 @@ jobs:
       contents: read # checkout
       id-token: write # OIDC -> npm Trusted Publishing (no stored token)
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
 
       # Trusted Publishing (OIDC) requires npm >= 11.5.1.
       - name: Ensure OIDC-capable npm
@@ -205,12 +233,13 @@ jobs:
       contents: read # checkout
       id-token: write # OIDC -> npm Trusted Publishing (no stored token)
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
 
       # Trusted Publishing (OIDC) requires npm >= 11.5.1.
       - name: Ensure OIDC-capable npm
@@ -243,14 +272,15 @@ jobs:
     permissions:
       contents: write # create the tag + release
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
+          package-manager-cache: false
 
       - name: Find the release commit
         id: target
@@ -263,12 +293,12 @@ jobs:
         run: node scripts/create-release.js
 
   # ===========================================================================
-  # PR PATH — maintainer comments `/publish` on a PR. (New.)
+  # PR PATH — maintainer comments `/publish` on a PR.
   # ===========================================================================
 
-  # Gate + ack. Runs NO PR code. Verifies the commenter is a maintainer,
-  # resolves & pins the PR head, and reads the version base from trusted `main`.
-  authorize:
+  # Gate + ack, on the comment itself. Runs NO PR code. Verifies the commenter is
+  # a maintainer, pins the PR head, and starts the run that does the rest.
+  request-pr-build:
     if: >
       github.event_name == 'issue_comment' &&
       github.event.issue.pull_request &&
@@ -276,27 +306,17 @@ jobs:
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
     runs-on: ubuntu-latest
     permissions:
-      contents: read # checkout main to read the version base
-      issues: write # react to / comment on the triggering comment
+      actions: write # start the publishing run
+      issues: write # react to the triggering comment
       pull-requests: write
-    outputs:
-      authorized: ${{ steps.auth.outputs.authorized }}
-      head_sha: ${{ steps.auth.outputs.head_sha }}
-      head_repo: ${{ steps.auth.outputs.head_repo }}
-      pr_number: ${{ steps.auth.outputs.pr_number }}
-      base_version: ${{ steps.basever.outputs.base_version }}
     steps:
-      - name: Verify maintainer & resolve PR head
-        id: auth
-        uses: actions/github-script@v7
+      - name: Verify maintainer & start the build
+        uses: actions/github-script@v9
         with:
           script: |
             // Require the command to be exactly `/publish` (optional trailing text).
             const body = (context.payload.comment.body || '').trim();
-            if (!/^\/publish(?:\s|$)/.test(body)) {
-              core.setOutput('authorized', 'false');
-              return;
-            }
+            if (!/^\/publish(?:\s|$)/.test(body)) return;
             // Authorization: the commenter must have PUSH (write) access. The
             // REST `permission` field uses legacy roles, so `admin`/`write`
             // covers admin/maintain/write (can push) and excludes triage/read.
@@ -323,25 +343,26 @@ jobs:
             }
             if (!canPush) {
               core.notice(`Ignoring /publish from ${username}: no push access.`);
-              core.setOutput('authorized', 'false');
               return;
             }
-            // Resolve the PR's CURRENT head and pin this exact SHA for every
-            // later job, so a push landed after `/publish` can't swap in code.
+            // Pin the PR's CURRENT head: the started run only publishes this
+            // exact SHA, so a push landed after `/publish` can't swap in code.
             const { data: pr } = await github.rest.pulls.get({
               owner: context.repo.owner,
               repo: context.repo.repo,
               pull_number: context.payload.issue.number,
             });
-            if (!pr.head.repo) {
-              core.setFailed('PR head repository is unavailable (fork deleted?).');
-              core.setOutput('authorized', 'false');
-              return;
-            }
-            core.setOutput('head_sha', pr.head.sha);
-            core.setOutput('head_repo', pr.head.repo.full_name);
-            core.setOutput('pr_number', String(pr.number));
-            core.setOutput('authorized', 'true');
+            await github.rest.actions.createWorkflowDispatch({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: 'publish-dev.yml',
+              ref: context.payload.repository.default_branch,
+              inputs: {
+                pr_number: String(pr.number),
+                head_sha: pr.head.sha,
+                comment_id: String(context.payload.comment.id),
+              },
+            });
             // Acknowledge so the maintainer sees the command was accepted.
             await github.rest.reactions.createForIssueComment({
               owner: context.repo.owner,
@@ -350,17 +371,53 @@ jobs:
               content: 'eyes',
             });
 
+  # First job of the started run. Runs NO PR code. Only people with push access
+  # (or request-pr-build above) can start one. Looks the PR up again instead of
+  # trusting the inputs, and reads the version base from trusted `main`.
+  resolve-pr:
+    if: github.event_name == 'workflow_dispatch' && inputs.pr_number
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # checkout main to read the version base
+      pull-requests: read
+    outputs:
+      head_sha: ${{ steps.pr.outputs.head_sha }}
+      head_repo: ${{ steps.pr.outputs.head_repo }}
+      pr_number: ${{ steps.pr.outputs.pr_number }}
+      base_version: ${{ steps.basever.outputs.base_version }}
+    steps:
+      - name: Resolve & pin the PR head
+        id: pr
+        uses: actions/github-script@v9
+        env:
+          PR_NUMBER: ${{ inputs.pr_number }}
+          EXPECTED_SHA: ${{ inputs.head_sha }}
+        with:
+          script: |
+            const { PR_NUMBER, EXPECTED_SHA } = process.env;
+            if (!/^[1-9]\d*$/.test(PR_NUMBER)) return core.setFailed('pr_number must be a PR number.');
+            const { data: pr } = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: Number(PR_NUMBER),
+            });
+            if (!pr.head.repo) return core.setFailed('PR head repository is unavailable (fork deleted?).');
+            if (EXPECTED_SHA && pr.head.sha !== EXPECTED_SHA) {
+              return core.setFailed(`The PR moved from ${EXPECTED_SHA} to ${pr.head.sha}. Review it and comment /publish again.`);
+            }
+            core.setOutput('head_sha', pr.head.sha);
+            core.setOutput('head_repo', pr.head.repo.full_name);
+            core.setOutput('pr_number', String(pr.number));
+
       # Version base comes from TRUSTED main, never the PR's package.json, so an
       # untrusted PR cannot influence the published version.
       - name: Checkout main (trusted)
-        if: steps.auth.outputs.authorized == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - name: Compute version base from main
         id: basever
-        if: steps.auth.outputs.authorized == 'true'
         run: |
           NEXT="$(node -e "const v=require('./package.json').version.split('.'); v[1]=Number(v[1])+1; v[2]=0; console.log(v.join('.'))")"
           echo "base_version=$NEXT" >> "$GITHUB_OUTPUT"
@@ -369,20 +426,20 @@ jobs:
   # Unprivileged gate: runs the PR's code. No secrets, read-only token, no
   # id-token, no persisted git credentials — same trust level as fork CI.
   pr-test:
-    needs: authorize
-    if: needs.authorize.outputs.authorized == 'true'
+    needs: resolve-pr
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          repository: ${{ needs.authorize.outputs.head_repo }}
-          ref: ${{ needs.authorize.outputs.head_sha }}
+          repository: ${{ needs.resolve-pr.outputs.head_repo }}
+          ref: ${{ needs.resolve-pr.outputs.head_sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
+          package-manager-cache: false
       - run: npm ci
       - run: npm run lint
       - run: npm run test
@@ -390,12 +447,11 @@ jobs:
   # Privileged publish. Holds the OIDC permission but runs NO PR code: no
   # npm ci, no build, no tests; --ignore-scripts on version + publish.
   pr-publish:
-    needs: [authorize, pr-test]
-    if: needs.authorize.outputs.authorized == 'true'
+    needs: [resolve-pr, pr-test]
     runs-on: ubuntu-latest
     # Must match the trusted publisher's environment (npm allows one publisher
-    # per package). issue_comment runs on main's ref, so a main-only branch
-    # restriction on this environment is satisfied.
+    # per package). `/publish` starts this run on main's ref, so a main-only
+    # branch restriction on this environment is satisfied.
     environment: npm-dev
     permissions:
       contents: read
@@ -405,28 +461,29 @@ jobs:
       tag: ${{ steps.ver.outputs.tag }}
     steps:
       # The PR's code — but we never execute it (see --ignore-scripts below).
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          repository: ${{ needs.authorize.outputs.head_repo }}
-          ref: ${{ needs.authorize.outputs.head_sha }}
+          repository: ${{ needs.resolve-pr.outputs.head_repo }}
+          ref: ${{ needs.resolve-pr.outputs.head_sha }}
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
 
       # Trusted Publishing (OIDC) requires npm >= 11.5.1.
       - name: Ensure OIDC-capable npm
         run: npm install -g npm@latest
 
       # Unique, immutable version + a PR-specific dist-tag. Base comes from main
-      # (via authorize), so the PR's package.json cannot influence versioning.
+      # (via resolve-pr), so the PR's package.json cannot influence versioning.
       - name: Compute PR build version + tag
         id: ver
         env:
-          BASE: ${{ needs.authorize.outputs.base_version }}
-          PR: ${{ needs.authorize.outputs.pr_number }}
+          BASE: ${{ needs.resolve-pr.outputs.base_version }}
+          PR: ${{ needs.resolve-pr.outputs.pr_number }}
         run: |
           VERSION="${BASE}-pr.${PR}.${GITHUB_RUN_NUMBER}"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
@@ -446,26 +503,29 @@ jobs:
 
   # Report the outcome back on the PR. Runs NO PR code.
   notify:
-    needs: [authorize, pr-publish]
-    if: always() && needs.authorize.outputs.authorized == 'true'
+    needs: [resolve-pr, pr-publish]
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.pr_number
     runs-on: ubuntu-latest
     permissions:
       issues: write
       pull-requests: write
     steps:
-      - uses: actions/github-script@v7
+      - uses: actions/github-script@v9
         env:
           PUBLISH_RESULT: ${{ needs.pr-publish.result }}
-          PR_NUMBER: ${{ needs.authorize.outputs.pr_number }}
-          HEAD_SHA: ${{ needs.authorize.outputs.head_sha }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          COMMENT_ID: ${{ inputs.comment_id }}
+          HEAD_SHA: ${{ needs.resolve-pr.outputs.head_sha }}
           VERSION: ${{ needs.pr-publish.outputs.version }}
           TAG: ${{ needs.pr-publish.outputs.tag }}
         with:
           script: |
-            const { PUBLISH_RESULT, PR_NUMBER, HEAD_SHA, VERSION, TAG } = process.env;
+            const { PUBLISH_RESULT, PR_NUMBER, COMMENT_ID, HEAD_SHA, VERSION, TAG } = process.env;
             const issue_number = Number(PR_NUMBER);
-            const comment_id = context.payload.comment.id;
             const { owner, repo } = context.repo;
+            // Started by hand, there is no comment to react to.
+            const react = async content => COMMENT_ID
+              && github.rest.reactions.createForIssueComment({ owner, repo, comment_id: Number(COMMENT_ID), content });
             const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
             if (PUBLISH_RESULT === 'success') {
               const sha = (HEAD_SHA || '').slice(0, 7);
@@ -478,11 +538,11 @@ jobs:
                 `Exact version: \`${VERSION}\``,
               ].join('\n');
               await github.rest.issues.createComment({ owner, repo, issue_number, body });
-              await github.rest.reactions.createForIssueComment({ owner, repo, comment_id, content: 'rocket' });
+              await react('rocket');
             } else {
               await github.rest.issues.createComment({
                 owner, repo, issue_number,
-                body: `❌ \`/publish\` did not complete — the build, tests, or publish step failed. See the [run logs](${runUrl}).`,
+                body: `❌ \`/publish\` did not complete — the build, tests, or publish step failed, or the PR changed after the comment. See the [run logs](${runUrl}).`,
               });
-              await github.rest.reactions.createForIssueComment({ owner, repo, comment_id, content: 'confused' });
+              await react('confused');
             }

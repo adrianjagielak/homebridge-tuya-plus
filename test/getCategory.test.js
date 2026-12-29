@@ -18,6 +18,7 @@ const CLASS_DEF = {
     multioutlet: require('../lib/MultiOutletAccessory'),
     custommultioutlet: require('../lib/CustomMultiOutletAccessory'),
     custommultilight: require('../lib/CustomMultiLightAccessory'),
+    multilight: require('../lib/MultiLightAccessory'),
     airconditioner: require('../lib/AirConditionerAccessory'),
     airpurifier: require('../lib/AirPurifierAccessory'),
     dehumidifier: require('../lib/DehumidifierAccessory'),

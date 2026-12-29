@@ -13,11 +13,12 @@ If you are looking for verified configurations for your specific device, please 
 |Smart Power Strip|`MultiOutlet`<sup>[4](#smart-power-strips)</sup>|Smart power strips that have sequential data-points and allow each outlet to be turned on and off individually <small>([instructions](#smart-power-strips))</small>|
 |Non-sequential Power Strip|`CustomMultiOutlet`<sup>[5](#non-sequential-power-strips)</sup>|Smart power strips that have non-sequential data-points for each outlet <small>([instructions](#non-sequential-power-strips))</small>|
 |Multi-channel Light Switch|`CustomMultiLight`<sup>[5](#multi-channel-light-switches)</sup>|Multi-gang wall switches / light controllers whose channels should appear as lights, not outlets <small>([instructions](#multi-channel-light-switches))</small>|
+|Multi-gang Light Switch|`MultiLight`<sup>[5](#multi-gang-light-switches-with-separate-accessories)</sup>|Multi-gang light switches with sequential data-points, with each gang as an accessory of its own <small>([instructions](#multi-gang-light-switches-with-separate-accessories))</small>|
 |Barely Smart Power Strip|`Outlet`|Smart power strips that don't allow individual control of the outlets|
 |Air Conditioner|`AirConditioner`<sup>[6](#air-conditioners)</sup>|Cooling and heating devices <small>([instructions](#air-conditioners))</small>|
 |Heat Convector|`Convector`<sup>[7](#heat-convectors)</sup>|Heating panels <small>([instructions](#heat-convectors))</small>|
-|Simple Dimmer|`SimpleDimmer`<sup>[8](#simple-dimmers)</sup>|Dimmer switches with power control <small>([instructions](#simple-dimmers))</small>|
-|WLED Dimmer|`WledDimmer`<sup>[8](#simple-dimmers)</sup>|Dimmer switches with power control, plus optional WLED brightness sync and preset-effect switches <small>([instructions](#simple-dimmers))</small>|
+|Simple Dimmer|`SimpleDimmer`<sup>[8](#simple-dimmers--wled-dimmers)</sup>|Dimmer switches with power control <small>([instructions](#simple-dimmers--wled-dimmers))</small>|
+|WLED Dimmer|`WledDimmer`<sup>[8](#simple-dimmers--wled-dimmers)</sup>|Dimmer switches with power control, plus optional WLED brightness sync and preset-effect switches <small>([instructions](#simple-dimmers--wled-dimmers))</small>|
 |Simple Heater|`SimpleHeater`<sup>[9](#simple-heaters)</sup>|Heating solutions with only temperature control <small>([instructions](#simple-heaters))</small>|
 |Garage Door|`GarageDoor`<sup>[10](#garage-doors)</sup>|Smart garage doors or garage door openers <small>([instructions](#garage-doors))</small>|
 |Simple Garage Door|`SimpleGarageDoor`<sup>[10](#simple-garage-doors)</sup>|Sliding gate openers and garage door controllers with open/stop/close action DPs and a simple three-value status DP <small>([instructions](#simple-garage-doors))</small>|
@@ -33,6 +34,12 @@ If you are looking for verified configurations for your specific device, please 
 |Water Valve / Sprinkler|`watervalve`<sup>[more](#water-valves--single-sprinklers)</sup>|A single irrigation/shower/faucet valve with an optional run timer <small>([instructions](#water-valves--single-sprinklers))</small>|
 |Simple Dimmer (fixed brightness DP)|`SimpleDimmer2`<sup>[more](#simple-dimmers--wled-dimmers)</sup>|Variant of `SimpleDimmer` whose brightness is fixed to DP `3` <small>([instructions](#simple-dimmers--wled-dimmers))</small>|
 |Smart Switch|`Switch`<sup>[13](#switch)</sup>|Smart switches that just turn on and off <small>([instructions](#switch))</small>|
+|Irrigation System|`IrrigationSystem`<sup>[more](#irrigation-systems--sprinklers)</sup>|Multi-zone irrigation controllers and sprinkler timers <small>([instructions](#irrigation-systems--sprinklers))</small>|
+|Presence Sensor|`OccupancySensor`|ZY-M100 presence sensors with a light level reading <small>([instructions](Occupancy-Sensors.md))</small>|
+|Contact Sensor|`ContactSensor`|Door and window sensors <small>([instructions](Cloud-Sensors.md))</small>|
+|Smoke Sensor|`SmokeSensor`|Smoke detectors <small>([instructions](Cloud-Sensors.md))</small>|
+|Leak Sensor|`LeakSensor`|Water leak and gas detectors <small>([instructions](Cloud-Sensors.md))</small>|
+|IR Blaster|`IRBlaster`|The temperature and humidity sensor of Wi-Fi IR blasters <small>([instructions](IR-Blasters.md))</small>|
 
 
 
@@ -55,6 +62,8 @@ These are swich gangs
     "switchCount": 3,
 }
 ```
+
+To put the switches in different rooms, see [Separate accessories for each gang](#separate-accessories-for-each-gang).
 
 ### Outlets
 These are plugs with a single outlet that can only be turned on or off.
@@ -219,6 +228,8 @@ These device can have any number of controllable outlets. To let the plugin know
 }
 ```
 
+To put the outlets in different rooms, see [Separate accessories for each gang](#separate-accessories-for-each-gang).
+
 ### Non-sequential Power Strips
 Some smart power strips don't have sequential data-points. Using `CustomMultiOutlet` you can introduce the data-points.
 
@@ -248,6 +259,8 @@ Some smart power strips don't have sequential data-points. Using `CustomMultiOut
 }
 ```
 
+To put the outlets in different rooms, see [Separate accessories for each gang](#separate-accessories-for-each-gang).
+
 ### Multi-channel Light Switches
 Multi-gang wall switches and light controllers (e.g. 2-gang on/off switches) whose channels drive lights. `CustomMultiLight` takes the same `outlets` list as `CustomMultiOutlet`, but exposes each channel as a HomeKit light instead of an outlet, so it gets a bulb icon and responds to Siri's "turn on the lights".
 
@@ -272,6 +285,62 @@ Multi-gang wall switches and light controllers (e.g. 2-gang on/off switches) who
     ]
 }
 ```
+
+To put the lights in different rooms, see [Separate accessories for each gang](#separate-accessories-for-each-gang).
+
+### Multi-gang Light Switches with Separate Accessories
+`MultiLight` is a shorter way to set up a light switch whose gangs use data-points `1`, `2`, `3` and so on. Each gang is always an accessory of its own, named after the device and its number, such as "Hallway 1".
+
+```json5
+{
+    "name": "Hallway",
+    "type": "MultiLight",
+    "manufacturer": "Tuya",
+    "model": "3-gang light switch",
+    "id": "032000123456789abcde",
+    "key": "0123456789abcdef",
+    /* The number of gangs. Default: 1 */
+    "lightCount": 3
+}
+```
+
+### Separate Accessories for Each Gang
+HomeKit keeps an accessory in one room. By default, a multi-gang device is one accessory, so all its gangs are in the same room, even when you show them as separate tiles. Set `separateAccessories` to `true` to make each gang an accessory of its own, which you can name and put in any room. It works with `Switch`, `MultiOutlet`, `CustomMultiOutlet` and `CustomMultiLight`:
+
+```json5
+{
+    "name": "Back Door",
+    "type": "CustomMultiLight",
+    "manufacturer": "Tuya",
+    "model": "2-gang wall switch",
+    "id": "032000123456789abcde",
+    "key": "0123456789abcdef",
+    "outlets": [
+        {
+            "name": "Laundry",
+            "dp": 1
+        },
+        {
+            "name": "Backyard",
+            "dp": 2
+        }
+    ],
+    /* Make each gang an accessory of its own. Default: false */
+    "separateAccessories": true
+}
+```
+
+> **Note:** Turning `separateAccessories` on or off replaces the device's accessories in HomeKit, so you'll need to set up the rooms, scenes and automations for its gangs again. The same goes for a single gang if you change its `dp`, and for all of them if you switch between lights, outlets and switches. Renaming a gang is safe.
+
+The gangs still share one connection to the device. If you set a `serialNumber`, each gang adds its data-point to it, such as `ABC123-1`.
+
+#### Coming from `homebridge-tuya-community`
+Your multi-gang lights can keep their HomeKit rooms, scenes and automations. Before you start Homebridge with this plugin for the first time:
+
+- `MultiLight` works as it is.
+- For `CustomMultiLight`, add `"separateAccessories": true`. The rest of its config works as it is: `lights` is accepted as another name for `outlets`. Without the option, its lights become one new accessory, and the old ones are removed from HomeKit.
+
+Back up Homebridge first, and keep the plugin on the same bridge as before.
 
 ### Air Conditioners
 These devices have cooling and/or heating capabilities; they could also have _dry_, _fan_, or others modes but HomeKit's definition doesn't facilitate modes other than _heat_, _cool_, and _auto_. By default, _heat_, _cool_ and _auto_ modes are enabled; to let the plugin know that a device doesn't have heating, cooling or auto capabilities, add an additional parameter named `noHeat`, `noCool` or `noAuto` and set it to `true`.

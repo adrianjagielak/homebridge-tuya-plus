@@ -11,6 +11,8 @@ const SimpleLightAccessory = require('./lib/SimpleLightAccessory');
 const MultiOutletAccessory = require('./lib/MultiOutletAccessory');
 const CustomMultiOutletAccessory = require('./lib/CustomMultiOutletAccessory');
 const CustomMultiLightAccessory = require('./lib/CustomMultiLightAccessory');
+const MultiLightAccessory = require('./lib/MultiLightAccessory');
+const SeparateGangsAccessory = require('./lib/SeparateGangsAccessory');
 const RGBTWLightAccessory = require('./lib/RGBTWLightAccessory');
 const RGBTWOutletAccessory = require('./lib/RGBTWOutletAccessory');
 const TWLightAccessory = require('./lib/TWLightAccessory');
@@ -41,12 +43,22 @@ const IRBlasterAccessory = require('./lib/IRBlasterAccessory');
 const IRAirConditionerAccessory = require('./lib/IRAirConditionerAccessory');
 
 const PLUGIN_NAME = 'homebridge-tuya-plus';
+// Must remain 'TuyaLan', the name homebridge-tuya registers. Homebridge hands a
+// plugin's cached accessories over to its successor by platform name; under any
+// other name it removes them as orphaned when a user switches to this plugin.
 const PLATFORM_NAME = 'TuyaLan';
 // Seed used to derive accessory UUIDs. Must remain 'homebridge-tuya' so that
 // devices already paired with HomeKit keep their existing identity (names,
 // rooms, automations).
 const UUID_SEED = 'homebridge-tuya';
 const DEFAULT_DISCOVER_TIMEOUT = 60000;
+const CLOUD_CREDENTIALS = [
+  'accessId',
+  'accessKey',
+  'username',
+  'password',
+  'countryCode',
+];
 
 const CLASS_DEF = {
   occupancysensor: OccupancySensorAccessory,
@@ -58,6 +70,7 @@ const CLASS_DEF = {
   multioutlet: MultiOutletAccessory,
   custommultioutlet: CustomMultiOutletAccessory,
   custommultilight: CustomMultiLightAccessory,
+  multilight: MultiLightAccessory,
   airconditioner: AirConditionerAccessory,
   irairconditioner: IRAirConditionerAccessory,
   airpurifier: AirPurifierAccessory,
@@ -106,6 +119,28 @@ function coerceBoolean(value, defaultValue) {
       : typeof value === 'number'
         ? value !== 0
         : df;
+}
+
+// The gangs a device shows as accessories of their own, or null when the whole
+// device is one accessory. Throws when its type or gangs are not valid.
+function getSeparateGangs(device, deviceUUID) {
+  const Accessory = CLASS_DEF[('' + device.type).trim().toLowerCase()];
+  if (!Accessory) throw new Error(`Unknown device type ${device.type}`);
+  if (!Accessory.getGangs) return null;
+  if (
+    Accessory !== MultiLightAccessory &&
+    !coerceBoolean(device.separateAccessories)
+  )
+    return null;
+  return SeparateGangsAccessory.listGangs(Accessory, device, deviceUUID, UUID);
+}
+
+// Config text for an AccessoryInformation field, or '' when it is missing or too
+// short: HAP-NodeJS refuses a model or serial number under two characters.
+function toInfoText(value, minLength = 1) {
+  if (typeof value !== 'string' && typeof value !== 'number') return '';
+  const text = String(value).trim();
+  return text.length >= minLength ? text : '';
 }
 
 // Return a drop-in replacement for the Homebridge logger whose .debug() emits
@@ -179,13 +214,50 @@ class TuyaLan {
       return false;
     }
 
-    this._expectedUUIDs = this.config.devices.map((device) =>
-      UUID.generate(UUID_SEED + (device.fake ? ':fake:' : ':') + device.id),
-    );
+    this._setExpectedAccessories();
 
     this.api.on('didFinishLaunching', () => {
       this.discoverDevices();
     });
+  }
+
+  // Every other cached accessory is removed, and HomeKit then forgets its room
+  // and automations. A mistake in a device's settings must not cost the user
+  // that, so while there is one, all of the device's accessories are kept.
+  _setExpectedAccessories() {
+    this._expectedUUIDs = [];
+    this._unusableDeviceUUIDs = [];
+    const seenUUIDs = new Set(); // discoverDevices() ignores duplicates as well
+
+    this.config.devices.forEach((device) => {
+      // Trimmed like in discoverDevices(), or a space pasted along with the ID
+      // would get the device's accessories removed on every restart.
+      const deviceId = ('' + device.id).trim();
+      const deviceUUID = UUID.generate(
+        UUID_SEED + (device.fake ? ':fake:' : ':') + deviceId,
+      );
+      if (seenUUIDs.has(deviceUUID)) return;
+      seenUUIDs.add(deviceUUID);
+
+      let gangs = null;
+      try {
+        gangs = getSeparateGangs(device, deviceUUID);
+      } catch (ex) {
+        this._unusableDeviceUUIDs.push(deviceUUID);
+      }
+      if (gangs) this._expectedUUIDs.push(...gangs.map((gang) => gang.UUID));
+      else this._expectedUUIDs.push(deviceUUID);
+    });
+  }
+
+  _isExpected(accessory) {
+    // also checks null objects or empty config - this._expectedUUIDs
+    if (!(accessory instanceof PlatformAccessory) || !this._expectedUUIDs)
+      return false;
+    return (
+      this._expectedUUIDs.includes(accessory.UUID) ||
+      this._unusableDeviceUUIDs.includes(accessory.context?.deviceUUID)
+    );
   }
 
   discoverDevices() {
@@ -516,9 +588,10 @@ class TuyaLan {
 
   // The undocumented top-level `debug` block holds switches that only matter
   // when developing or testing the plugin (e.g. forcing the Tuya Cloud path).
-  // It is intentionally absent from config.schema.json so it never surfaces in
-  // the Homebridge UI. Always returns an object so callers can read a flag
-  // without first guarding for the block's presence.
+  // config.schema.json lists each switch, since the Homebridge UI deletes what it
+  // doesn't know when it saves, but shows it only when the config already has it.
+  // Always returns an object so callers can read a flag without first guarding
+  // for the block's presence.
   _debugConfig() {
     return this.config.debug && typeof this.config.debug === 'object'
       ? this.config.debug
@@ -585,6 +658,9 @@ class TuyaLan {
         ? this.config.cloud
         : null;
     if (!cloudCfg) return; // no cloud block: the plugin runs purely on the LAN
+    // The Homebridge UI's settings form saves the default region and app even
+    // when nobody set up the cloud. That isn't a half-finished cloud setup.
+    if (!CLOUD_CREDENTIALS.some((key) => cloudCfg[key])) return;
 
     if (!cloudCfg.accessId || !cloudCfg.accessKey) {
       return this.log.error(
@@ -643,22 +719,26 @@ class TuyaLan {
   }
 
   configureAccessory(accessory) {
-    // also checks null objects or empty config - this._expectedUUIDs
-    if (
-      accessory instanceof PlatformAccessory &&
-      this._expectedUUIDs &&
-      this._expectedUUIDs.includes(accessory.UUID)
-    ) {
+    if (this._isExpected(accessory)) {
       this.cachedAccessories.set(accessory.UUID, accessory);
+      this._repairEnergyPermissions(accessory);
+      // HAP's camera controller owns these. No device state report updates them,
+      // so nothing would clear a fault again.
+      const cameraServiceUUIDs = [
+        Service.CameraRTPStreamManagement.UUID,
+        Service.Microphone.UUID,
+        Service.Speaker.UUID,
+      ];
       accessory.services.forEach((service) => {
         if (service.UUID === Service.AccessoryInformation.UUID) return;
+        if (cameraServiceUUIDs.includes(service.UUID)) return;
         service.characteristics.some((characteristic) => {
           if (
             !characteristic.props ||
             !Array.isArray(characteristic.props.perms) ||
             characteristic.props.perms.length !== 3 ||
             !(
-              characteristic.props.perms.includes(Perms.WRITE) &&
+              characteristic.props.perms.includes(Perms.PAIRED_WRITE) &&
               characteristic.props.perms.includes(Perms.NOTIFY)
             )
           )
@@ -690,16 +770,70 @@ class TuyaLan {
     }
   }
 
+  // On Homebridge 2, versions up to 4.16.0 declared the energy characteristics
+  // with the removed Perms.READ, and the accessory cache kept the resulting null.
+  // Homebridge 2.5+ hides an accessory with such a permission from HomeKit, so
+  // it has to be corrected on the restored accessory as well.
+  _repairEnergyPermissions(accessory) {
+    const energyUUIDs = Object.values(this.EnergyCharacteristics).map(
+      (energyCharacteristic) => energyCharacteristic.UUID,
+    );
+    accessory.services.forEach((service) => {
+      service.characteristics
+        .filter((characteristic) => energyUUIDs.includes(characteristic.UUID))
+        .forEach((characteristic) =>
+          characteristic.setProps({ perms: [Perms.PAIRED_READ, Perms.NOTIFY] }),
+        );
+    });
+  }
+
   addAccessory(device) {
     const deviceConfig = device.context;
-    const type = (deviceConfig.type || '').toLowerCase();
+    const Accessory = CLASS_DEF[(deviceConfig.type || '').toLowerCase()];
+    const category = Accessory.getCategory(Categories);
+    const info = this._getAccessoryInformation(deviceConfig);
 
-    const Accessory = CLASS_DEF[type];
+    try {
+      const gangs = getSeparateGangs(deviceConfig, deviceConfig.UUID);
+      if (gangs) return this._addSeparateGangs(device, gangs, category, info);
 
-    let accessory = this.cachedAccessories.get(deviceConfig.UUID),
-      isCached = true;
+      const { accessory, isNew } = this._restoreOrCreateAccessory(
+        deviceConfig,
+        category,
+        info,
+      );
+      this.cachedAccessories.set(
+        deviceConfig.UUID,
+        new Accessory(this, accessory, device, isNew),
+      );
+    } catch (ex) {
+      this.reportSetupFailure(device, ex);
+    }
+  }
 
-    const expectedCategory = Accessory.getCategory(Categories);
+  _addSeparateGangs(device, gangs, category, info) {
+    gangs.forEach((gang) => {
+      const serialNumber = `${info.serialNumber}-${gang.dp}`;
+      const { accessory, isNew } = this._restoreOrCreateAccessory(
+        gang,
+        category,
+        { ...info, serialNumber },
+      );
+      // How _isExpected() recognises the gangs of a misconfigured device.
+      accessory.context.deviceUUID = device.context.UUID;
+      Object.assign(gang, { accessory, isNew });
+    });
+
+    const separateGangs = new SeparateGangsAccessory(this, gangs, device);
+    gangs.forEach((gang) =>
+      this.cachedAccessories.set(gang.UUID, separateGangs),
+    );
+  }
+
+  // `config` holds the accessory's configured name and its UUID.
+  _restoreOrCreateAccessory(config, expectedCategory, info) {
+    let accessory = this.cachedAccessories.get(config.UUID),
+      isNew = false;
 
     // Only treat a cached accessory as a "different type" when we actually
     // have a category to compare against. If getCategory() resolves to
@@ -724,42 +858,83 @@ class TuyaLan {
 
     if (!accessory) {
       accessory = new PlatformAccessory(
-        deviceConfig.name,
-        deviceConfig.UUID,
+        config.name,
+        config.UUID,
         expectedCategory,
       );
-      accessory
-        .getService(Service.AccessoryInformation)
-        .setCharacteristic(
-          Characteristic.Manufacturer,
-          deviceConfig.manufacturer || 'Unknown',
-        )
-        .setCharacteristic(
-          Characteristic.Model,
-          deviceConfig.model || 'Unknown',
-        )
-        .setCharacteristic(
-          Characteristic.SerialNumber,
-          deviceConfig.id.slice(8),
-        );
-
-      isCached = false;
+      isNew = true;
     }
 
-    if (accessory && accessory.displayName !== deviceConfig.name) {
+    this._updateAccessoryInformation(accessory, info);
+
+    if (accessory.displayName !== config.name) {
       this.log.info(
         'Configuration name %s differs from cached displayName %s. Updating cached displayName to %s ',
-        deviceConfig.name,
+        config.name,
         accessory.displayName,
-        deviceConfig.name,
+        config.name,
       );
-      accessory.displayName = deviceConfig.name;
+      accessory.displayName = config.name;
     }
 
-    this.cachedAccessories.set(
-      deviceConfig.UUID,
-      new Accessory(this, accessory, device, !isCached),
+    return { accessory, isNew };
+  }
+
+  // Accessories throw when a device's settings can't be used. Left uncaught, one
+  // such device would stop Homebridge, and every other accessory with it.
+  reportSetupFailure(device, ex) {
+    // The accessory is only half built, so it must not act on state reports.
+    device.removeAllListeners('change');
+    this.log.error(
+      '%s (%s) could not be set up, so it will not work in HomeKit: %s',
+      device.context.name,
+      device.context.id,
+      ex.message,
     );
+    this.log.debug(ex.stack);
+  }
+
+  _getAccessoryInformation(deviceConfig) {
+    const { id, manufacturer, model, serialNumber, firmwareVersion } =
+      deviceConfig;
+
+    // HomeKit expects x[.y[.z]], but HAP-NodeJS passes on any string unchecked.
+    // A "v" prefix is dropped, as versions are often written that way.
+    const firmwareText = toInfoText(firmwareVersion);
+    const [, firmwareRevision] =
+      /^v?(\d+(?:\.\d+){0,2})$/i.exec(firmwareText) || [];
+    if (firmwareText && !firmwareRevision)
+      this.log.warn(
+        '%s: ignoring firmwareVersion "%s"; HomeKit needs a version number like 1.2.3.',
+        deviceConfig.name,
+        firmwareText,
+      );
+
+    return {
+      manufacturer: toInfoText(manufacturer) || 'Unknown',
+      model: toInfoText(model, 2) || 'Unknown',
+      serialNumber:
+        toInfoText(serialNumber, 2) ||
+        toInfoText(id.slice(8), 2) ||
+        'Default-SerialNumber',
+      firmwareRevision,
+    };
+  }
+
+  // Runs on every start, not only for new accessories: a cached accessory would
+  // otherwise never pick up config changes, and Homebridge resets the cached
+  // firmware revision at startup (which is also what undoes a removed option).
+  _updateAccessoryInformation(accessory, info) {
+    const service = accessory
+      .getService(Service.AccessoryInformation)
+      .setCharacteristic(Characteristic.Manufacturer, info.manufacturer)
+      .setCharacteristic(Characteristic.Model, info.model)
+      .setCharacteristic(Characteristic.SerialNumber, info.serialNumber);
+    if (info.firmwareRevision)
+      service.setCharacteristic(
+        Characteristic.FirmwareRevision,
+        info.firmwareRevision,
+      );
   }
 
   removeAccessory(homebridgeAccessory) {
