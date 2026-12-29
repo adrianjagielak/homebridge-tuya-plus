@@ -29,12 +29,16 @@ jobs:
   certification:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        v: ['4.16.0', '4.18.0']
     steps:
       # npm keeps the commit that each version was published from.
       - name: Find the build on npm
         id: build
         env:
-          REQUESTED: ${{ inputs.version || 'dev' }}
+          REQUESTED: ${{ matrix.v }}
         run: |
           for try in $(seq 90); do
             VERSION="$(curl -sf "https://registry.npmjs.org/homebridge-tuya-plus?t=$(date +%s)" | jq -r \
