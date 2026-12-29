@@ -112,9 +112,10 @@ describe('CustomMultiLightAccessory', () => {
         });
     });
 
-    test('rejects a malformed channel definition', () => {
-        const { instance } = make(CustomMultiLightAccessory, { outlets: [{ name: 'No DP' }] });
-        expect(() => instance._verifyCachedPlatformAccessory()).toThrow(/malformed/);
+    test('names the malformed channel definition it rejects', () => {
+        const { instance } = make(CustomMultiLightAccessory, { outlets: [CHANNELS[0], { name: 'No DP' }] });
+        expect(() => instance._verifyCachedPlatformAccessory())
+            .toThrow('The outlet definition #2 is missing or is malformed: {"name":"No DP"}');
     });
 
     describe('channel control', () => {
