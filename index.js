@@ -40,6 +40,7 @@ const ContactSensorAccessory = require('./lib/ContactSensorAccessory');
 const SmokeSensorAccessory = require('./lib/SmokeSensorAccessory');
 const LeakSensorAccessory = require('./lib/LeakSensorAccessory');
 const IRBlasterAccessory = require('./lib/IRBlasterAccessory');
+const IRAirConditionerAccessory = require('./lib/IRAirConditionerAccessory');
 
 const PLUGIN_NAME = 'homebridge-tuya-plus';
 // Must remain 'TuyaLan', the name homebridge-tuya registers. Homebridge hands a
@@ -71,6 +72,7 @@ const CLASS_DEF = {
   custommultilight: CustomMultiLightAccessory,
   multilight: MultiLightAccessory,
   airconditioner: AirConditionerAccessory,
+  irairconditioner: IRAirConditionerAccessory,
   airpurifier: AirPurifierAccessory,
   dehumidifier: DehumidifierAccessory,
   convector: ConvectorAccessory,

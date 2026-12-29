@@ -24,3 +24,5 @@ These are the data points on the S06 and S09. To check yours, see [Data points](
 Until the blaster has sent a reading, and while it can't be reached, HomeKit shows the sensor as No Response rather than a made-up or old value. Humidity is clamped to 0–100 %.
 
 A blaster accepts a single LAN connection, so don't also run another integration (another plugin, Home Assistant, a script) against it.
+
+To control an air conditioner through the blaster, use the [`IRAirConditioner`](IR-Air-Conditioners.md) type instead. It shows the same readings.
