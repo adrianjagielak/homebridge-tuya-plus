@@ -1349,6 +1349,8 @@ Each zone has its own **Duration**. When a zone is switched on it runs for that 
 
 > On these controllers the countdown is **not** a passive setting — *writing it starts a run and opens the zone*. So the plugin only ever sets it while switching a zone on (or for a zone that's already running); it is **never** written on connect or while a zone is off. The two mechanisms are belt-and-suspenders: the hardware countdown handles the offline case, and the software timer still switches the zone off after its Duration if the hardware countdown is unreliable. A zone switched on at the device with no usable countdown is given one (so it still auto-closes offline); a valid countdown the device set itself (e.g. a duration chosen in the Tuya app) is left alone.
 
+If a zone can't be switched off because the device is offline or doesn't respond, the plugin logs a warning, keeps showing the zone as on and sends "off" again until the zone is closed, you start a new run, or the zone's own countdown has ended.
+
 * Set a zone's duration to **`0`** to make it run **indefinitely** (until it is switched off again) — handy for long, manual watering tasks. (No finite hardware countdown is sent, so the device won't auto-close it either.)
 * The hardware countdown is whole **minutes**, capped by the device at **120 min**; HomeKit's Duration is in seconds. The value written is bounded by `maxDuration` (default `7200`s = 120 min) — lower `maxDuration` to e.g. `3600` to cap zone runs at 60 minutes.
 * Apple's Home app only offers duration presets up to **1 hour**. For longer runs (up to `maxDuration`) or to preset "indefinite" zones, set `defaultDuration` / the per-valve `defaultDuration` in the config, or use the Eve app.
@@ -1570,6 +1572,8 @@ Aroma diffusers and humidifiers with mist on/off, mist intensity (speed) and an 
 
 ### Water Valves / Single Sprinklers
 A single irrigation/shower/faucet valve exposed as a HomeKit Valve, with an optional auto-shutoff run timer. For multi-zone controllers use `IrrigationSystem` instead.
+
+If the valve is offline or doesn't respond when the timer ends, the plugin logs a warning, keeps showing the valve as on and sends "off" again until the valve is closed or you start a new run. If your valve has its own countdown, set `dpCountdown`: it then closes on time even while it's offline.
 
 ```json5
 {

@@ -93,15 +93,20 @@ function makeHarness(state = {}, context = {}) {
         registerPlatformAccessories: jest.fn(),
     };
     const changeHandlers = [];
+    const reportHandlers = [];
     const device = {
         connected: true,
         state: { ...state },
         context: { name: 'Sprinklers', id: '12345678abcdef', type: 'irrigationsystem', version: '3.3', ...context },
         update: jest.fn(function (dps) { Object.assign(this.state, dps); return true; }),
-        on: jest.fn((ev, fn) => { if (ev === 'change') changeHandlers.push(fn); }),
+        on: jest.fn((ev, fn) => {
+            if (ev === 'change') changeHandlers.push(fn);
+            if (ev === 'report') reportHandlers.push(fn);
+        }),
         once: jest.fn(),
         _connect: jest.fn(),
         emitChange(changes) {
+            reportHandlers.forEach(h => h(changes));
             Object.assign(this.state, changes);
             changeHandlers.forEach(h => h(changes, this.state));
         },
@@ -249,12 +254,18 @@ describe('IrrigationSystemAccessory — valve activation & timer', () => {
         jest.advanceTimersByTime(500);     // flush the on-write
         expect(device.update).toHaveBeenLastCalledWith({ '1': true });
 
-        jest.advanceTimersByTime(60 * 1000); // duration elapses
-        expect(v.getCharacteristic(Characteristic.Active).value).toBe(0);
-        expect(v.getCharacteristic(Characteristic.InUse).value).toBe(0);
+        device.emitChange({ '1': true });
 
+        jest.advanceTimersByTime(60 * 1000); // duration elapses
+        expect(v.getCharacteristic(Characteristic.RemainingDuration).value).toBe(0);
         jest.advanceTimersByTime(500);     // flush the off-write
         expect(device.update).toHaveBeenLastCalledWith({ '1': false });
+
+        // It's only shown as closed once the device says so.
+        expect(v.getCharacteristic(Characteristic.InUse).value).toBe(1);
+        device.emitChange({ '1': false });
+        expect(v.getCharacteristic(Characteristic.Active).value).toBe(0);
+        expect(v.getCharacteristic(Characteristic.InUse).value).toBe(0);
     });
 
     test('RemainingDuration counts down from the stored end time', () => {
@@ -549,7 +560,7 @@ describe('IrrigationSystemAccessory — native (hardware) countdown', () => {
         device.update.mockClear();
 
         jest.advanceTimersByTime(60 * 1000);   // the HomeKit duration elapses
-        expect(v.getCharacteristic(Characteristic.Active).value).toBe(0);
+        expect(v.getCharacteristic(Characteristic.RemainingDuration).value).toBe(0);
         jest.advanceTimersByTime(500);         // flush the off-write
         expect(device.update).toHaveBeenCalledWith({ '1': false });
     });

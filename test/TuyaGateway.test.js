@@ -125,6 +125,15 @@ describe('TuyaSubDevice — LAN backend behaviour', () => {
         expect(sub.connected).toBe(false);
     });
 
+    test('passes on every report, changed or not', () => {
+        const {gateway, sub} = setup();
+        const reports = [];
+        sub.on('report', dps => reports.push(dps));
+        gateway.connection.emit('subdevice-change', '01290e105e', {'20': true});
+        gateway.connection.emit('subdevice-change', '01290e105e', {'20': true});
+        expect(reports).toEqual([{'20': true}, {'20': true}]);
+    });
+
     test('first report emits connect then the full state; later ones only changes', () => {
         const {gateway, sub} = setup();
         const events = [];
