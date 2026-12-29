@@ -72,13 +72,13 @@ describe('gang UUIDs', () => {
     ).find(({ dp }) => dp === '2').UUID;
 
     test.each([
-        ['MultiLight', '7c855a20-552b-4db6-a588-0948bf7e1657'],
-        ['CustomMultiLight', '7c855a20-552b-4db6-a588-0948bf7e1657'],
-        ['MultiOutlet', '6460e49e-8831-4f48-84de-93acb0ac2e90'],
-        ['CustomMultiOutlet', '6460e49e-8831-4f48-84de-93acb0ac2e90'],
-        ['Switch', '5bfb7bf8-0635-439d-95cd-8bf477bcd62b'],
-    ])('%s is stable', (type, uuid) => {
-        expect(listGang(require(`../lib/${type}Accessory`))).toBe(uuid);
+        ['MultiLight', require('../lib/MultiLightAccessory'), '7c855a20-552b-4db6-a588-0948bf7e1657'],
+        ['CustomMultiLight', require('../lib/CustomMultiLightAccessory'), '7c855a20-552b-4db6-a588-0948bf7e1657'],
+        ['MultiOutlet', require('../lib/MultiOutletAccessory'), '6460e49e-8831-4f48-84de-93acb0ac2e90'],
+        ['CustomMultiOutlet', require('../lib/CustomMultiOutletAccessory'), '6460e49e-8831-4f48-84de-93acb0ac2e90'],
+        ['Switch', require('../lib/SwitchAccessory'), '5bfb7bf8-0635-439d-95cd-8bf477bcd62b'],
+    ])('%s is stable', (type, Accessory, uuid) => {
+        expect(listGang(Accessory)).toBe(uuid);
     });
 });
 

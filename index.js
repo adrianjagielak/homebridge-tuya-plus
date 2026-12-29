@@ -182,6 +182,9 @@ module.exports = function (homebridge) {
   homebridge.registerPlatform(PLUGIN_NAME, PLATFORM_NAME, TuyaLan, true);
 };
 
+// For the tests that compare the device types with config.schema.json.
+module.exports.CLASS_DEF = CLASS_DEF;
+
 class TuyaLan {
   constructor(...props) {
     [this.log, this.config, this.api] = [...props];
