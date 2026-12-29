@@ -46,8 +46,7 @@ const classDef = fs.readFileSync(join(ROOT, 'index.js'), 'utf8').match(/const CL
 
 const matches = (text, pattern) => [...new Set([...text.matchAll(pattern)].map(match => match[1]))];
 
-// Read by the code but never documented, so not offered.
-const UNDOCUMENTED_OPTIONS = ['cmdContinuous', 'cmdInterval', 'dp', 'dpOpenClose', 'syncBrightnessToWLED'];
+// In the code but never documented, so not offered.
 const UNDOCUMENTED_TYPES = ['doorbell'];
 
 // The Homebridge UI saves only what its form knows: an option missing from the
@@ -66,9 +65,30 @@ describe('config.schema.json device options', () => {
   });
 
   test('includes every option an accessory reads', () => {
-    const missing = matches(accessorySources, /this\.device\.context\.(\w+)/g)
-      .filter(option => option !== 'UUID' && !(option in deviceOptions) && !UNDOCUMENTED_OPTIONS.includes(option));
-    expect(missing).toEqual([]);
+    const options = matches(accessorySources, /this\.device\.context\.(\w+)/g).filter(option => option !== 'UUID');
+    // Dehumidifier builds these names, and accepts an older spelling of each.
+    const dataPoints = matches(accessorySources, /getDp\('(\w+)'\)/g).flatMap(name => ['dp' + name, 'dps' + name]);
+    expect(dataPoints).toContain('dpsHumidity');
+
+    expect([...options, ...dataPoints].filter(option => !(option in deviceOptions))).toEqual([]);
+  });
+
+  // Switches for developing and testing the plugin: kept when the form is saved,
+  // but never shown to anyone who hasn't set them.
+  test('shows the debug switches and fake only when they are already set', () => {
+    const { debug } = configSchema.schema.properties;
+    const switches = matches(fs.readFileSync(join(ROOT, 'index.js'), 'utf8'), /_debugConfig\(\)\.(\w+)/g);
+    expect(Object.keys(debug.properties).sort()).toEqual(switches.sort());
+
+    const isShown = ({ condition }, model) => !!new Function('model', 'arrayIndices', condition.functionBody)(model, [0]);
+    expect(isShown(debug, {})).toBe(false);
+    expect(isShown(deviceOptions.fake, { devices: [{}] })).toBe(false);
+    expect(isShown(deviceOptions.fake, { devices: [{ fake: false }] })).toBe(true);
+    switches.forEach((name) => {
+      expect(isShown(debug.properties[name], {})).toBe(false);
+      expect(isShown(debug.properties[name], { debug: {} })).toBe(false);
+      expect(isShown(debug.properties[name], { debug: { [name]: false } })).toBe(true);
+    });
   });
 
   // A checkbox can't show "not set": the form saves an untouched one as false,

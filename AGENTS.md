@@ -134,10 +134,12 @@ devices already paired in HomeKit; a careless change can break them silently.
 ## Debug config block
 
 The platform reads an **undocumented** top-level `debug` object from the config
-(see `_debugConfig()` in `index.js`). It holds dev/test-only switches and is
-deliberately **kept out of `config.schema.json`** so it never appears in the
-Homebridge UI. Treat it as the one place such switches belong; add new ones as
-optional, off-by-default flags read through `_debugConfig()` and coerced with
+(see `_debugConfig()` in `index.js`). It holds dev/test-only switches, which the
+Homebridge UI must **only show when they are already set**. They still have to be
+in `config.schema.json`, because saving the settings form deletes any option the
+schema doesn't list, so give each one a `condition` that checks it is set. Treat
+`debug` as the one place such switches belong; add new ones as optional,
+off-by-default flags read through `_debugConfig()` and coerced with
 `coerceBoolean`.
 
 - `debug.forceCloudFallback` — pretend LAN discovery fails for every device, so
@@ -160,6 +162,8 @@ optional, off-by-default flags read through `_debugConfig()` and coerced with
   plus one `initial state` line per device at startup. Without it the same lines
   still go to `debug`. A quiet way to keep an on/off history without
   `logDebugAsInfo`'s protocol noise.
+
+The device-level `fake: true` (a simulated device) follows the same rule.
 
 ## Git & PR workflow
 
