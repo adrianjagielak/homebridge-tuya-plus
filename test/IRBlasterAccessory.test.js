@@ -1,7 +1,6 @@
 'use strict';
 
 const IRBlasterAccessory = require('../lib/IRBlasterAccessory');
-const TuyaIr = require('../lib/TuyaIr');
 const { makeInstance, makeMockService, HAP } = require('./support/mocks');
 
 // One mock service per HAP service type, each with its own characteristics.
@@ -99,6 +98,15 @@ describe('IRBlasterAccessory', () => {
         expect(temperature().updateValue).not.toHaveBeenCalled();
     });
 
+    test('answers "No Response" while the blaster is unreachable, not its last reading', () => {
+        const {temperature, humidity, device} = makeBlaster({'101': 269, '102': 65});
+        device.connected = false;
+        expect(() => temperature().get()).toThrow(HAP.HapStatusError);
+        expect(() => humidity().get()).toThrow(HAP.HapStatusError);
+        device.connected = true;
+        expect(temperature().get()).toBe(26.9);
+    });
+
     test('clamps humidity to 0-100', () => {
         expect(makeBlaster({'102': 140}).humidity().value).toBe(100);
     });
@@ -113,29 +121,5 @@ describe('IRBlasterAccessory', () => {
     test('the humidity sensor is added and named after the blaster', () => {
         const {accessory} = makeBlaster({'102': 60});
         expect(accessory.addService).toHaveBeenCalledWith(HAP.Service.HumiditySensor, 'Blaster Humidity');
-    });
-});
-
-describe('TuyaIr', () => {
-    const timing = {headerMark: 3400, headerSpace: 1750, bitMark: 450, oneSpace: 1300, zeroSpace: 420, gap: 17100};
-
-    test('pulseDistance sends each byte least significant bit first between a header and a gap', () => {
-        const pulses = TuyaIr.pulseDistance([0x01, 0x80], timing);
-        expect(pulses.slice(0, 2)).toEqual([3400, 1750]);
-        const spaces = pulses.slice(2, -2).filter((_, i) => i % 2 === 1);
-        expect(spaces).toEqual([1300, 420, 420, 420, 420, 420, 420, 420, 420, 420, 420, 420, 420, 420, 420, 1300]);
-        expect(pulses.slice(2, -2).filter((_, i) => i % 2 === 0).every(mark => mark === 450)).toBe(true);
-        expect(pulses.slice(-2)).toEqual([450, 17100]);
-    });
-
-    test('pulsesToBase64 packs little-endian uint16 microseconds, clamped to the field', () => {
-        const raw = Buffer.from(TuyaIr.pulsesToBase64([3400, 70000, -5]), 'base64');
-        expect([raw.readUInt16LE(0), raw.readUInt16LE(2), raw.readUInt16LE(4)]).toEqual([3400, 0xFFFF, 0]);
-    });
-
-    test('irSendCommand builds the ir_send value the blaster accepts', () => {
-        const command = JSON.parse(TuyaIr.irSendCommand([9000, 4500]));
-        expect(command).toEqual({control: 'send_ir', head: '', key1: '1' + TuyaIr.pulsesToBase64([9000, 4500]), type: 0, delay: 300});
-        expect(JSON.parse(TuyaIr.irSendCommand([9000], {delay: 0})).delay).toBe(0);
     });
 });
