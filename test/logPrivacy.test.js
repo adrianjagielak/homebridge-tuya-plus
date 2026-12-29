@@ -15,7 +15,7 @@ const TuyaCloudDevice = require('../lib/TuyaCloudDevice');
 const TuyaCloudMessaging = require('../lib/TuyaCloudMessaging');
 const TuyaDevice = require('../lib/TuyaDevice');
 const TuyaDiscovery = require('../lib/TuyaDiscovery');
-const configSchema = require('../config.schema.json');
+const plugin = require('../index');
 
 const DEVICE_ID = 'bfdeviceid0000000001';
 const LOCAL_KEY = 'wj3degzdpcf54erf';
@@ -91,22 +91,18 @@ describe('every device type', () => {
         AudioStreamingCodecType: {}, AudioStreamingSamplerate: {}
     };
     let TuyaLan;
-    require('../index')({
+    plugin({
         platformAccessory: function PlatformAccessory() { return makeAccessory(); },
         hap,
         registerPlatform: (plugin, name, cls) => { TuyaLan = cls; }
     });
-    const types = [
-        'Doorbell', // supported, but not offered in the settings form
-        ...configSchema.schema.properties.devices.items.properties.type.oneOf.map(option => option.enum[0]).filter(type => type !== 'null')
-    ];
 
     // Every data point holds the private value, including those the type uses.
     const fill = value => Object.fromEntries(Array.from({ length: 250 }, (_, i) => [i + 1, value]));
 
     const withOwnLogLines = [['GarageDoor', 'Kogan'], ['GarageDoor', 'Daspi'], ['AirPurifier', 'Breville']];
 
-    test.each([...types.map(type => [type, '']), ...withOwnLogLines])('%s %s', (type, manufacturer) => {
+    test.each([...Object.keys(plugin.CLASS_DEF).map(type => [type, '']), ...withOwnLogLines])('%s %s', (type, manufacturer) => {
         jest.useFakeTimers();
         jest.spyOn(https, 'get').mockImplementation(() => { throw new Error(`Invalid URL: ${PICTURE_URL}`); });
         jest.spyOn(fs, 'readFileSync').mockReturnValue('{"off": "QUJD", "cool": {"24": "QUJD"}}');
