@@ -78,6 +78,7 @@
         "description": "Bluetooth mesh or Zigbee gateways whose sub-devices should be controlled over the LAN. Its sub-devices are added under Devices with its ID and their CID. The gateway itself isn't shown in HomeKit unless it's listed under Devices too. See the <a href='https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Gateway-Sub-Devices.md' target='_blank'>Gateway sub-devices</a> wiki page.",
         "items": {
           "type": "object",
+          "required": ["id", "key"],
           "properties": {
             "name": {
               "title": "Name",
@@ -86,13 +87,11 @@
             },
             "id": {
               "title": "Tuya ID",
-              "type": "string",
-              "required": true
+              "type": "string"
             },
             "key": {
               "title": "Tuya Key (local key)",
-              "type": "string",
-              "required": true
+              "type": "string"
             },
             "ip": {
               "title": "IP Address",
@@ -108,6 +107,43 @@
               "title": "Force protocol version",
               "type": "string",
               "description": "Overrides the protocol version even when the gateway broadcasts a different one. Only set this if the gateway misbehaves with its auto-detected version."
+            }
+          }
+        }
+      },
+      "debug": {
+        "type": "object",
+        "title": "Troubleshooting",
+        "condition": {
+          "functionBody": "return model.debug !== undefined;"
+        },
+        "properties": {
+          "forceCloudFallback": {
+            "type": "boolean",
+            "title": "Force every device onto the cloud fallback",
+            "condition": {
+              "functionBody": "return model.debug && model.debug.forceCloudFallback !== undefined;"
+            }
+          },
+          "logCloudHttp": {
+            "type": "boolean",
+            "title": "Log Tuya Cloud requests",
+            "condition": {
+              "functionBody": "return model.debug && model.debug.logCloudHttp !== undefined;"
+            }
+          },
+          "logDebugAsInfo": {
+            "type": "boolean",
+            "title": "Show debug messages in the normal log",
+            "condition": {
+              "functionBody": "return model.debug && model.debug.logDebugAsInfo !== undefined;"
+            }
+          },
+          "logStateChanges": {
+            "type": "boolean",
+            "title": "Log every state change",
+            "condition": {
+              "functionBody": "return model.debug && model.debug.logStateChanges !== undefined;"
             }
           }
         }
@@ -160,6 +196,10 @@
                   "enum": ["CustomMultiLight"]
                 },
                 {
+                  "title": "Multi-gang Light Switch (separate accessories)",
+                  "enum": ["MultiLight"]
+                },
+                {
                   "title": "Air Conditioner",
                   "enum": ["AirConditioner"]
                 },
@@ -174,6 +214,10 @@
                 {
                   "title": "Simple Dimmer",
                   "enum": ["SimpleDimmer"]
+                },
+                {
+                  "title": "Simple Dimmer (brightness on DP 3)",
+                  "enum": ["SimpleDimmer2"]
                 },
                 {
                   "title": "Simple Heater",
@@ -236,12 +280,20 @@
                   "enum": ["Dehumidifier"]
                 },
                 {
+                  "title": "Oil Diffuser / Humidifier",
+                  "enum": ["OilDiffuser"]
+                },
+                {
                   "title": "Presence Sensor (ZY-M100)",
                   "enum": ["OccupancySensor"]
                 },
                 {
                   "title": "Irrigation System (Multi-Valve / Sprinkler)",
                   "enum": ["IrrigationSystem"]
+                },
+                {
+                  "title": "Water Valve / Sprinkler (single valve)",
+                  "enum": ["watervalve"]
                 }
               ]
             },
@@ -275,6 +327,13 @@
                 "functionBody": "return model.devices && model.devices[arrayIndices].type !== 'null';"
               }
             },
+            "fake": {
+              "title": "Simulated device",
+              "type": "boolean",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && model.devices[arrayIndices].fake !== undefined;"
+              }
+            },
             "gatewayId": {
               "title": "Gateway ID (sub-devices only)",
               "type": "string",
@@ -301,6 +360,23 @@
             "model": {
               "type": "string",
               "description": "Anything you'd like to use to help identify this device.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices].type !== 'null';"
+              }
+            },
+            "serialNumber": {
+              "title": "Serial Number",
+              "type": "string",
+              "description": "Shown in the accessory's details in the Home app. At least 2 characters. Leave empty to use the end of the Tuya ID.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices].type !== 'null';"
+              }
+            },
+            "firmwareVersion": {
+              "title": "Firmware Version",
+              "type": "string",
+              "placeholder": "1.2.3",
+              "description": "Shown in the accessory's details in the Home app. Must be a version number like 1.2.3.",
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices].type !== 'null';"
               }
@@ -365,11 +441,11 @@
             },
             "dpLight": {
               "type": "integer",
-              "title": "Illuminance Data Point",
+              "title": "Light Data Point",
+              "description": "Presence sensor: ambient light level, 104 by default. Smart plug with lights: the light's on/off, 1 by default. Oil diffuser: the light's on/off, 5 by default.",
               "minimum": 1,
-              "placeholder": "104",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && model.devices[arrayIndices].type === 'OccupancySensor';"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['OccupancySensor', 'RGBTWOutlet', 'OilDiffuser'].includes(model.devices[arrayIndices].type);"
               }
             },
             "lanGroup": {
@@ -415,7 +491,7 @@
               "type": "integer",
               "placeholder": "1",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Outlet', 'TWLight', 'RGBTWLight', 'WledDimmer', 'SimpleDimmer','RGBTWOutlet'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Outlet', 'TWLight', 'RGBTWLight', 'WledDimmer', 'SimpleDimmer','RGBTWOutlet', 'SimpleDimmer2', 'SimpleLight', 'watervalve'].includes(model.devices[arrayIndices].type);"
               }
             },
             "dpBrightness": {
@@ -425,12 +501,26 @@
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['TWLight', 'RGBTWLight', 'WledDimmer', 'SimpleDimmer','RGBTWOutlet', 'FanLight'].includes(model.devices[arrayIndices].type);"
               }
             },
+            "dp": {
+              "title": "Brightness data point (dp spelling)",
+              "type": ["integer", "string"],
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['SimpleDimmer', 'WledDimmer'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].dp !== undefined;"
+              }
+            },
             "syncBrightnessToWled": {
               "type": "string",
               "title": "Sync brightness to WLED (IP[:port])",
               "placeholder": "192.168.1.100",
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['WledDimmer'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "syncBrightnessToWLED": {
+              "title": "Sync brightness to WLED (syncBrightnessToWLED spelling)",
+              "type": ["integer", "string"],
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['WledDimmer'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].syncBrightnessToWLED !== undefined;"
               }
             },
             "ignoreBrightness": {
@@ -442,11 +532,46 @@
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['WledDimmer'].includes(model.devices[arrayIndices].type);"
               }
             },
+            "presetEffects": {
+              "title": "WLED effect switches",
+              "type": "array",
+              "orderable": false,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "fx": {
+                    "type": "integer",
+                    "title": "WLED effect ID"
+                  },
+                  "staticColor": {
+                    "type": "string",
+                    "title": "Colour (optional)",
+                    "placeholder": "#FFFFFF"
+                  }
+                }
+              },
+              "description": "Adds a switch to HomeKit for each WLED effect.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['WledDimmer'].includes(model.devices[arrayIndices].type);"
+              }
+            },
             "dpColorTemperature": {
               "type": "integer",
+              "description": "Leave empty to use the default for the device type.",
               "placeholder": "3",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['TWLight', 'RGBTWLight','RGBTWOutlet', 'FanLight'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['TWLight', 'RGBTWLight','RGBTWOutlet', 'OilDiffuser'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "dpColorTemp": {
+              "title": "Colour Temperature Data Point",
+              "type": "integer",
+              "placeholder": "23",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['FanLight'].includes(model.devices[arrayIndices].type);"
               }
             },
             "dpNightLight": {
@@ -473,16 +598,43 @@
             },
             "dpMode": {
               "type": "integer",
+              "description": "Leave empty to use the default for the device type.",
               "placeholder": "2",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['RGBTWLight', 'RGBTWOutlet'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['RGBTWLight', 'RGBTWOutlet', 'AirConditioner', 'OilDiffuser'].includes(model.devices[arrayIndices].type);"
               }
             },
             "dpColor": {
               "type": "integer",
+              "description": "Leave empty to use the default for the device type.",
               "placeholder": "5",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['RGBTWLight','RGBTWOutlet'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['RGBTWLight','RGBTWOutlet', 'OilDiffuser'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "cmdWhite": {
+              "title": "White mode value",
+              "type": "string",
+              "placeholder": "white",
+              "description": "What the device calls its white mode.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['RGBTWLight', 'RGBTWOutlet', 'OilDiffuser'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "cmdColor": {
+              "title": "Colour mode value",
+              "type": "string",
+              "placeholder": "colour",
+              "description": "What the device calls its colour mode.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['RGBTWLight', 'RGBTWOutlet', 'OilDiffuser'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "cmdColour": {
+              "title": "Colour mode value (cmdColour spelling)",
+              "type": "string",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['RGBTWLight', 'RGBTWOutlet', 'OilDiffuser'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].cmdColour;"
               }
             },
             "colorFunction": {
@@ -550,6 +702,14 @@
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['MultiOutlet'].includes(model.devices[arrayIndices].type);"
               }
             },
+            "lightCount": {
+              "type": "integer",
+              "placeholder": "3",
+              "description": "The number of gangs, using data points 1 and up. Each becomes its own accessory.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['MultiLight'].includes(model.devices[arrayIndices].type);"
+              }
+            },
             "outlets": {
               "type": "array",
               "orderable": false,
@@ -566,6 +726,33 @@
               },
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['CustomMultiOutlet', 'CustomMultiLight'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "lights": {
+              "type": "array",
+              "orderable": false,
+              "description": "The same list as outlets, under the name homebridge-tuya-community uses. Ignored when outlets has entries.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "dp": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "condition": {
+                "functionBody": "return !!(model.devices && model.devices[arrayIndices] && ['CustomMultiLight'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].lights && model.devices[arrayIndices].lights.length);"
+              }
+            },
+            "separateAccessories": {
+              "title": "Separate accessory for each gang",
+              "type": "boolean",
+              "description": "Lets you put each gang in a different room. Turning this on or off adds the gangs to HomeKit as new accessories, so their rooms and automations have to be set up again.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Switch', 'MultiOutlet', 'CustomMultiOutlet', 'CustomMultiLight'].includes(model.devices[arrayIndices].type);"
               }
             },
             "noCool": {
@@ -604,20 +791,20 @@
               "type": "string",
               "placeholder": "AUTO",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner', 'AirPurifier'].includes(model.devices[arrayIndices].type);"
               }
             },
             "noRotationSpeed": {
               "type": "boolean",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner', 'AirPurifier'].includes(model.devices[arrayIndices].type);"
               }
             },
             "fanSpeedSteps": {
               "type": "integer",
               "placeholder": "3",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner', 'AirPurifier'].includes(model.devices[arrayIndices].type);"
               }
             },
             "fanSpeedValues": {
@@ -633,7 +820,29 @@
             "noChildLock": {
               "type": "boolean",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner', 'Convector', 'Dehumidifier'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner', 'Convector', 'Dehumidifier', 'AirPurifier'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "noLock": {
+              "title": "Child lock can't be changed from HomeKit",
+              "type": "boolean",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "showAirQuality": {
+              "title": "Add an air quality sensor",
+              "type": "boolean",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirPurifier'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "nameAirQuality": {
+              "title": "Air quality sensor name",
+              "type": "string",
+              "placeholder": "Air Quality",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirPurifier'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].showAirQuality;"
               }
             },
             "minHumidity": {
@@ -715,6 +924,55 @@
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type);"
               }
             },
+            "dpsActive": {
+              "title": "Power data point (dpsActive spelling)",
+              "type": ["integer", "string"],
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].dpsActive !== undefined;"
+              }
+            },
+            "dpsHumidity": {
+              "title": "Target humidity data point (dpsHumidity spelling)",
+              "type": ["integer", "string"],
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].dpsHumidity !== undefined;"
+              }
+            },
+            "dpsCurrentHumidity": {
+              "title": "Current humidity data point (dpsCurrentHumidity spelling)",
+              "type": ["integer", "string"],
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].dpsCurrentHumidity !== undefined;"
+              }
+            },
+            "dpsCurrentTemperature": {
+              "title": "Current temperature data point (dpsCurrentTemperature spelling)",
+              "type": ["integer", "string"],
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].dpsCurrentTemperature !== undefined;"
+              }
+            },
+            "dpsFanSpeed": {
+              "title": "Fan speed data point (dpsFanSpeed spelling)",
+              "type": ["integer", "string"],
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].dpsFanSpeed !== undefined;"
+              }
+            },
+            "dpsChildLock": {
+              "title": "Child lock data point (dpsChildLock spelling)",
+              "type": ["integer", "string"],
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].dpsChildLock !== undefined;"
+              }
+            },
+            "dpsTankState": {
+              "title": "Water tank data point (dpsTankState spelling)",
+              "type": ["integer", "string"],
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].dpsTankState !== undefined;"
+              }
+            },
             "noSwing": {
               "type": "boolean",
               "condition": {
@@ -748,14 +1006,31 @@
               "type": "integer",
               "placeholder": "1",
               "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner', 'Convector', 'SimpleHeater'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "dpThreshold": {
+              "title": "Target Temperature Data Point",
+              "type": "integer",
+              "placeholder": "2",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "dpTempUnits": {
+              "title": "Temperature Units Data Point",
+              "type": "integer",
+              "placeholder": "19",
+              "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['AirConditioner'].includes(model.devices[arrayIndices].type);"
               }
             },
             "dpActive": {
               "type": "integer",
+              "description": "Leave empty to use the default for the device type.",
               "placeholder": "7",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector', 'SimpleHeater', 'AirConditioner', 'Dehumidifier'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector', 'SimpleHeater', 'AirConditioner', 'Dehumidifier', 'OilDiffuser'].includes(model.devices[arrayIndices].type);"
               }
             },
             "dpDesiredTemperature": {
@@ -770,14 +1045,38 @@
               "title": "Current Temperature DP",
               "placeholder": "3",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector', 'SimpleHeater', 'Fan', 'FanLight', 'Dehumidifier', 'IRBlaster'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector', 'SimpleHeater', 'Fan', 'Dehumidifier', 'AirConditioner', 'IRBlaster'].includes(model.devices[arrayIndices].type);"
               }
             },
             "dpLightOn": {
               "type": "integer",
               "placeholder": "9",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Fan', 'FanLight'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['FanLight'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "useLight": {
+              "title": "Has a light",
+              "type": "boolean",
+              "x-schema-form": { "type": "select", "titleMap": [{ "name": "On (default)", "value": true }, { "name": "Off", "value": false }] },
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['FanLight'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "useBrightness": {
+              "title": "Light can be dimmed",
+              "type": "boolean",
+              "x-schema-form": { "type": "select", "titleMap": [{ "name": "On (default)", "value": true }, { "name": "Off", "value": false }] },
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['FanLight'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "useColorTemp": {
+              "title": "Light has adjustable colour temperature",
+              "type": "boolean",
+              "x-schema-form": { "type": "select", "titleMap": [{ "name": "On (default)", "value": true }, { "name": "Off", "value": false }] },
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['FanLight'].includes(model.devices[arrayIndices].type);"
               }
             },
             "dpFanOn": {
@@ -789,9 +1088,32 @@
             },
             "dpRotationSpeed": {
               "type": "integer",
+              "description": "Leave empty to use the default for the device type.",
               "placeholder": "4",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector', 'Fan', 'FanLight'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector', 'Fan', 'FanLight', 'AirConditioner', 'OilDiffuser'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "dpWaterLevel": {
+              "title": "Water Level Data Point",
+              "type": "integer",
+              "placeholder": "9",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['OilDiffuser'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "cmdInterval": {
+              "title": "Interval mist value",
+              "type": "string",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['OilDiffuser'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].cmdInterval !== undefined;"
+              }
+            },
+            "cmdContinuous": {
+              "title": "Continuous mist value",
+              "type": "string",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['OilDiffuser'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].cmdContinuous !== undefined;"
               }
             },
             "dpFanDirection": {
@@ -863,14 +1185,14 @@
               "type": "boolean",
               "description": "Sends true/false instead of forward/reverse strings for oscillation/direction.",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Fan', 'FanLight'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Fan'].includes(model.devices[arrayIndices].type);"
               }
             },
             "maxSpeed": {
               "type": "integer",
               "placeholder": "3",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Fan', 'FanLight', 'Dehumidifier'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Fan', 'FanLight', 'Dehumidifier', 'OilDiffuser'].includes(model.devices[arrayIndices].type);"
               }
             },
             "fanDefaultSpeed": {
@@ -882,15 +1204,25 @@
             },
             "useStrings": {
               "type": "boolean",
-              "placeholder": true,
+              "x-schema-form": { "type": "select", "titleMap": [{ "name": "On (default)", "value": true }, { "name": "Off", "value": false }] },
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['Fan', 'FanLight'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "useMultiState": {
+              "title": "Send power and speed together",
+              "type": "boolean",
+              "x-schema-form": { "type": "select", "titleMap": [{ "name": "On (default)", "value": true }, { "name": "Off", "value": false }] },
+              "description": "Turn off if the fan ignores commands that set both at once.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Fan'].includes(model.devices[arrayIndices].type);"
               }
             },
             "useStringsFan": {
               "title": "Send fan speed as text",
               "description": "Overrides \"useStrings\" for the fan only. Set this when the fan's speed data point wants a different value type than the light's brightness and colour temperature. Defaults to whatever \"useStrings\" is.",
               "type": "boolean",
+              "x-schema-form": { "type": "select", "titleMap": [{ "name": "On", "value": true }, { "name": "Off", "value": false }] },
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['FanLight'].includes(model.devices[arrayIndices].type);"
               }
@@ -899,6 +1231,7 @@
               "title": "Send brightness and colour temperature as text",
               "description": "Overrides \"useStrings\" for the light only. Set this when the light's data points want a different value type than the fan's speed. Defaults to whatever \"useStrings\" is.",
               "type": "boolean",
+              "x-schema-form": { "type": "select", "titleMap": [{ "name": "On", "value": true }, { "name": "Off", "value": false }] },
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['FanLight'].includes(model.devices[arrayIndices].type);"
               }
@@ -959,9 +1292,10 @@
             },
             "dpChildLock": {
               "type": "integer",
+              "description": "Leave empty to use the default for the device type.",
               "placeholder": "6",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector', 'Dehumidifier'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector', 'Dehumidifier', 'AirConditioner'].includes(model.devices[arrayIndices].type);"
               }
             },
             "dpTemperatureDisplayUnits": {
@@ -981,6 +1315,14 @@
             "cmdHigh": {
               "type": "string",
               "placeholder": "High",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "enableFlipSpeedSlider": {
+              "title": "Flip the speed slider",
+              "type": "boolean",
+              "description": "Puts low at 1% and high at 100%.",
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['Convector'].includes(model.devices[arrayIndices].type);"
               }
@@ -1059,11 +1401,35 @@
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['SimpleHeater'].includes(model.devices[arrayIndices].type);"
               }
             },
+            "currentTemperatureOffset": {
+              "title": "Current temperature offset",
+              "type": "integer",
+              "description": "Added only to the displayed current temperature. Defaults to temperatureOffset.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['SimpleHeater'].includes(model.devices[arrayIndices].type);"
+              }
+            },
             "dpAction": {
               "type": "integer",
               "placeholder": "1",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['GarageDoor'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['GarageDoor', 'SimpleBlinds', 'VerticalBlindsWithTilt'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "dpTilt": {
+              "title": "Tilt Data Point",
+              "type": "integer",
+              "placeholder": "2",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['VerticalBlindsWithTilt'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "dpTiltState": {
+              "title": "Tilt State Data Point",
+              "type": "integer",
+              "placeholder": "3",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['VerticalBlindsWithTilt'].includes(model.devices[arrayIndices].type);"
               }
             },
             "dpStatus": {
@@ -1071,6 +1437,13 @@
               "placeholder": "2",
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['GarageDoor'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "dpOpenClose": {
+              "title": "Status data point (dpOpenClose spelling)",
+              "type": ["integer", "string"],
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['GarageDoor'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].dpOpenClose !== undefined;"
               }
             },
             "statusOpen": {
@@ -1288,16 +1661,33 @@
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['VerticalBlindsWithTilt'].includes(model.devices[arrayIndices].type);"
               }
             },
-            "dpLight": {
-              "type": "integer",
-              "placeholder": 1,
-              "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['RGBTWOutlet'].includes(model.devices[arrayIndices].type);"
-              }
-            },
             "dpBlindType": {
               "type": "integer",
               "placeholder": 1,
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['SimpleBlinds'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "cmdOpen": {
+              "title": "Open command",
+              "type": "string",
+              "description": "Defaults to the word for the blind type.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['SimpleBlinds'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "cmdClose": {
+              "title": "Close command",
+              "type": "string",
+              "description": "Defaults to the word for the blind type.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['SimpleBlinds'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "cmdStop": {
+              "title": "Stop command",
+              "type": "string",
+              "description": "Defaults to the word for the blind type.",
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['SimpleBlinds'].includes(model.devices[arrayIndices].type);"
               }
@@ -1352,7 +1742,7 @@
               "placeholder": 600,
               "description": "Default per-zone run time used until you change it in the Home app. Set to 0 to make zones run indefinitely (until turned off) by default.",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['IrrigationSystem'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['IrrigationSystem', 'watervalve'].includes(model.devices[arrayIndices].type);"
               }
             },
             "maxDuration": {
@@ -1361,13 +1751,40 @@
               "placeholder": 7200,
               "description": "Upper bound advertised to HomeKit for the duration picker (HAP default is 3600 / 1h). Apple's Home app only offers presets up to 1h regardless; longer values can be set from the config or apps like Eve. Also bounds the hardware countdown: a device countdown longer than this (or the 120-min hardware cap) is corrected on connect.",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['IrrigationSystem'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['IrrigationSystem', 'watervalve'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "noTimer": {
+              "title": "Hide the run timer",
+              "type": "boolean",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['watervalve'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "dpCountdown": {
+              "title": "Countdown Data Point",
+              "type": "integer",
+              "description": "The device's own countdown, in seconds. When set, the device runs the timer instead of Homebridge.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['watervalve'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "valveType": {
+              "title": "Valve type",
+              "type": "string",
+              "oneOf": [
+                { "title": "Irrigation", "enum": ["IRRIGATION"] },
+                { "title": "Shower head", "enum": ["SHOWER_HEAD"] },
+                { "title": "Water faucet", "enum": ["WATER_FAUCET"] }
+              ],
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['watervalve'].includes(model.devices[arrayIndices].type);"
               }
             },
             "nativeCountdown": {
               "type": "boolean",
+              "x-schema-form": { "type": "select", "titleMap": [{ "name": "On (default)", "value": true }, { "name": "Off", "value": false }] },
               "title": "Use the device's built-in countdown timer",
-              "placeholder": true,
               "description": "When the controller exposes per-zone countdown data-points (countdown_1.., DP 17.. by default), mirror each zone's duration to the hardware timer so a zone still auto-closes on schedule even if Homebridge or the network drops out mid-run. Disable to fall back to the software-timer-only behaviour. Has no effect on devices that don't report a countdown data-point.",
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['IrrigationSystem'].includes(model.devices[arrayIndices].type);"
@@ -1375,8 +1792,8 @@
             },
             "masterTurnsOnAllZones": {
               "type": "boolean",
+              "x-schema-form": { "type": "select", "titleMap": [{ "name": "On (default)", "value": true }, { "name": "Off", "value": false }] },
               "title": "Master switch turns ON all zones",
-              "placeholder": true,
               "description": "When you switch the whole irrigation system on (the main tile), open every zone in a single command. Disable to make the system switch a passive 'enabled' indicator.",
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['IrrigationSystem'].includes(model.devices[arrayIndices].type);"
@@ -1384,8 +1801,8 @@
             },
             "masterTurnsOffAllZones": {
               "type": "boolean",
+              "x-schema-form": { "type": "select", "titleMap": [{ "name": "On (default)", "value": true }, { "name": "Off", "value": false }] },
               "title": "Master switch turns OFF all zones",
-              "placeholder": true,
               "description": "When you switch the whole irrigation system off, close every open zone in a single command.",
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['IrrigationSystem'].includes(model.devices[arrayIndices].type);"

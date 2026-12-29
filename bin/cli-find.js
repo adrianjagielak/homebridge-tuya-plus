@@ -9,7 +9,7 @@ const QRCode = require('qrcode');
 const path = require('path');
 const os = require('os');
 const JSON5 = require('json5');
-const fs = require('fs-extra');
+const fs = require('fs');
 
 // Disable debug messages from the proxy
 try {
@@ -78,7 +78,7 @@ proxy.onRequest(function(ctx, callback) {
         ctx.use(Proxy.gunzip);
         console.log('Intercepted certificate request');
 
-        ctx.proxyToClientResponse.writeHeader(200, {
+        ctx.proxyToClientResponse.writeHead(200, {
             'Accept-Ranges': 'bytes',
             'Cache-Control': 'public, max-age=0',
             'Content-Type': 'application/x-x509-ca-cert',
@@ -190,7 +190,10 @@ emitter.on('tuya-config', body => {
     }, 5000);
 });
 
-proxy.listen({port: program.port, sslCaDir: ROOT}, err => {
+// http-mitm-proxy 1.x listens on localhost unless told otherwise, which a phone
+// can't reach. It also tunnels HTTPS to itself through 0.0.0.0, so binding only
+// the LAN address would break the interception.
+proxy.listen({host: '0.0.0.0', port: program.port, sslCaDir: ROOT}, err => {
     if (err) {
         console.error('Error starting proxy: ' + err);
         return setTimeout(() => {
@@ -202,7 +205,8 @@ proxy.listen({port: program.port, sslCaDir: ROOT}, err => {
 
     QRCode.toString(`http://${address}:${port}/cert`, {type: 'terminal'}, function(err, url) {
         console.log(url);
-        console.log('\nFollow the instructions on https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Get-Local-Keys-for-Your-Devices.md');
+        console.log('\nCurrent Tuya Smart and Smart Life apps encrypt their traffic, so this capture only works with some old or rebranded Tuya apps.');
+        console.log('To get your keys without it, follow https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Get-Local-Keys-for-Your-Devices.md\n');
         console.log(`Proxy IP: ${address}`);
         console.log(`Proxy Port: ${port}\n\n`);
     })

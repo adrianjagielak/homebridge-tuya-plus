@@ -52,9 +52,14 @@ const TuyaGateway = require('../lib/TuyaGateway');
 const makeHap = () => ({
     Characteristic: class { setProps() { return this; } getDefaultValue() { return 0; } },
     Formats: {FLOAT: 'float', UINT32: 'uint32', UINT16: 'uint16'},
-    Perms: {READ: 'pr', NOTIFY: 'ev', WRITE: 'pw'},
+    Perms: {PAIRED_READ: 'pr', PAIRED_WRITE: 'pw', NOTIFY: 'ev'},
     Categories: {OTHER: 1, SWITCH: 8, SPRINKLER: 28},
-    Service: {AccessoryInformation: {UUID: '3E'}},
+    Service: {
+        AccessoryInformation: {UUID: '3E'},
+        CameraRTPStreamManagement: {UUID: '110'},
+        Microphone: {UUID: '112'},
+        Speaker: {UUID: '113'},
+    },
     uuid: {generate: s => 'uuid:' + s}
 });
 
@@ -120,6 +125,18 @@ describe('TuyaLan — cloud session setup', () => {
         run({devices: [SW()]});
         expect(TuyaCloudApi).not.toHaveBeenCalled();
         expect(propsFor('bf11111111111111').cloudApi).toBeUndefined();
+    });
+
+    test('a cloud block with only the settings form defaults counts as no cloud config', () => {
+        const platform = run({cloud: {region: 'us', schema: 'tuyaSmart'}, devices: [SW()]});
+        expect(TuyaCloudApi).not.toHaveBeenCalled();
+        expect(platform.log.error).not.toHaveBeenCalled();
+    });
+
+    test('a half-filled cloud block is reported', () => {
+        const platform = run({cloud: {accessId: 'aid', region: 'us'}, devices: [SW()]});
+        expect(TuyaCloudApi).not.toHaveBeenCalled();
+        expect(platform.log.error).toHaveBeenCalledWith(expect.stringContaining('missing accessId/accessKey'));
     });
 
     test('a top-level cloud block creates the single shared session', () => {
@@ -332,6 +349,89 @@ describe('TuyaLan — duplicate device ids', () => {
     test('a repeated fake id is configured once', () => {
         run({devices: [SW({fake: true}), SW({fake: true})]});
         expect(TuyaAccessory).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('TuyaLan — spaces around a device id', () => {
+    const PlatformAccessory = function(UUID) { this.UUID = UUID; this.services = []; };
+
+    test.each([
+        ['before', ' bf11111111111111', {}, 'uuid:homebridge-tuya:bf11111111111111'],
+        ['after', 'bf11111111111111 ', {}, 'uuid:homebridge-tuya:bf11111111111111'],
+        ['before a fake device\'s', ' bf11111111111111', {fake: true}, 'uuid:homebridge-tuya:fake:bf11111111111111'],
+    ])('a space %s id keeps the cached accessory', (_, id, extra, uuid) => {
+        let cls;
+        factory({platformAccessory: PlatformAccessory, hap: makeHap(), registerPlatform: (n, p, c) => { cls = c; }});
+        const platform = new cls(makeLog(), {devices: [SW({id, ...extra})]}, makeApi());
+        platform.addAccessory = jest.fn();
+        const cached = new PlatformAccessory(uuid);
+
+        platform.configureAccessory(cached);
+        platform.discoverDevices();
+        jest.advanceTimersByTime(1000); // unexpected accessories are removed after a second
+
+        expect(platform.addAccessory.mock.calls[0][0].context.UUID).toBe(uuid);
+        expect(platform.cachedAccessories.get(uuid)).toBe(cached);
+        expect(platform.api.unregisterPlatformAccessories).not.toHaveBeenCalled();
+    });
+});
+
+describe('TuyaLan — restoring cached energy characteristics', () => {
+    const VOLTS_UUID = 'E863F10A-079E-48FF-8F27-9C2605A29F52';
+    const makeCharacteristic = (UUID, perms) => ({
+        UUID,
+        props: {perms},
+        setProps(props) { Object.assign(this.props, props); return this; }
+    });
+
+    test('replaces the null permission older versions cached on Homebridge 2, and touches nothing else', () => {
+        const PlatformAccessory = function() {};
+        let cls;
+        factory({platformAccessory: PlatformAccessory, hap: makeHap(), registerPlatform: (n, p, c) => { cls = c; }});
+        const platform = new cls(makeLog(), {devices: [SW()]}, makeApi());
+
+        const volts = makeCharacteristic(VOLTS_UUID, [null, 'ev']);
+        const name = makeCharacteristic('23', ['pr']);
+        const accessory = Object.assign(new PlatformAccessory(), {
+            UUID: platform._expectedUUIDs[0],
+            services: [{UUID: '47', characteristics: [name, volts]}]
+        });
+        platform.configureAccessory(accessory);
+
+        expect(volts.props.perms).toEqual(['pr', 'ev']);
+        expect(name.props.perms).toEqual(['pr']);
+    });
+});
+
+describe('TuyaLan — restored accessories before their device connects', () => {
+    const makeCharacteristic = perms => ({UUID: '25', displayName: 'On', props: {perms}, updateValue: jest.fn()});
+
+    function restore(services) {
+        const PlatformAccessory = function() {};
+        let cls;
+        factory({platformAccessory: PlatformAccessory, hap: makeHap(), registerPlatform: (n, p, c) => { cls = c; }});
+        const platform = new cls(makeLog(), {devices: [SW()]}, makeApi());
+        platform.configureAccessory(Object.assign(new PlatformAccessory(), {UUID: platform._expectedUUIDs[0], services}));
+    }
+
+    test('show No Response through the first controllable characteristic of each service', () => {
+        const readOnly = makeCharacteristic(['pr', 'ev']);
+        const on = makeCharacteristic(['pr', 'pw', 'ev']);
+        const brightness = makeCharacteristic(['pr', 'pw', 'ev']);
+        const second = makeCharacteristic(['ev', 'pr', 'pw']);
+        restore([
+            {UUID: '43', characteristics: [readOnly, on, brightness]},
+            {UUID: '47', characteristics: [second]},
+        ]);
+
+        [on, second].forEach(({updateValue}) => expect(updateValue).toHaveBeenCalledWith(expect.any(Error)));
+        [readOnly, brightness].forEach(({updateValue}) => expect(updateValue).not.toHaveBeenCalled());
+    });
+
+    test.each([['stream', '110'], ['microphone', '112'], ['speaker', '113']])('leave a camera\'s %s alone, since no device state would clear the fault', (_, UUID) => {
+        const characteristic = makeCharacteristic(['pr', 'pw', 'ev']);
+        restore([{UUID, characteristics: [characteristic]}]);
+        expect(characteristic.updateValue).not.toHaveBeenCalled();
     });
 });
 

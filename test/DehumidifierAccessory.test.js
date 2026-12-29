@@ -203,3 +203,53 @@ describe('DehumidifierAccessory fan On', () => {
         expect(char(Service.Fan, Characteristic.On).onSet).not.toHaveBeenCalled();
     });
 });
+
+describe('DehumidifierAccessory optional services on a cached accessory', () => {
+    // What Homebridge restores is the set of services from the previous run,
+    // whatever the config says now.
+    function reload(cachedTypes, context) {
+        const { instance, accessory } = makeInstance(DehumidifierAccessory, {}, { type: 'dehumidifier', ...context });
+        const char = wireServices(accessory);
+        const serviceFor = accessory.getService;
+        const present = new Set([
+            Service.AccessoryInformation, Service.TemperatureSensor, Service.HumiditySensor,
+            Service.HumidifierDehumidifier, ...cachedTypes,
+        ]);
+        accessory.getService = jest.fn(type => present.has(type) ? serviceFor(type) : undefined);
+        accessory.addService = jest.fn(type => {
+            present.add(type);
+            return serviceFor(type);
+        });
+        accessory.removeService = jest.fn(service => {
+            present.forEach(type => { if (type.UUID === service.UUID) present.delete(type); });
+        });
+        instance._checkServiceName = jest.fn();
+        instance._removeCharacteristic = jest.fn();
+        instance._registerCharacteristics({ '1': true, '6': '1', '7': true });
+        return { accessory, char, present };
+    }
+
+    test('turning noSpeed off again adds the fan instead of crashing', () => {
+        const { char, present } = reload([Service.LockMechanism], {});
+        expect(present.has(Service.Fan)).toBe(true);
+        expect(char(Service.Fan, Characteristic.On).value).toBe(true);
+    });
+
+    test('turning noChildLock off again adds the lock instead of crashing', () => {
+        const { char, present } = reload([Service.Fan], {});
+        expect(present.has(Service.LockMechanism)).toBe(true);
+        expect(char(Service.LockMechanism, Characteristic.LockTargetState).value).toBe(Characteristic.LockTargetState.SECURED);
+    });
+
+    test('noSpeed and noChildLock remove the services cached without them', () => {
+        const { present } = reload([Service.Fan, Service.LockMechanism], { noSpeed: true, noChildLock: true });
+        expect(present.has(Service.Fan)).toBe(false);
+        expect(present.has(Service.LockMechanism)).toBe(false);
+    });
+
+    test('an unchanged config leaves the cached services alone', () => {
+        const { accessory } = reload([Service.Fan, Service.LockMechanism], {});
+        expect(accessory.addService).not.toHaveBeenCalled();
+        expect(accessory.removeService).not.toHaveBeenCalled();
+    });
+});

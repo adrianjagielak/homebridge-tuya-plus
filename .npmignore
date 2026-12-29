@@ -7,3 +7,4 @@ scripts/
 # Mirrors .gitignore, which npm stops reading once this file exists.
 .idea
 .DS_Store
+tmp/

@@ -60,9 +60,10 @@ Choose the `type` that matches your device. Each type links to its options and e
 | Tunable-white bulb | [`TWLight`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#tunable-white-light-bulbs) | Brightness, colour temperature, Adaptive Lighting; optional night light |
 | Colour and white bulb or strip | [`RGBTWLight`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#white-and-color-light-bulbs) | Colour, brightness, colour temperature, Adaptive Lighting; optional night light |
 | Dimmer | [`SimpleDimmer`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#simple-dimmers--wled-dimmers) | On/off and brightness |
-| Dimmer with brightness on DP 3 | [`SimpleDimmer2`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#simple-dimmers--wled-dimmers)¹ | On/off and brightness; same as `SimpleDimmer` with `"dpBrightness": 3` |
+| Dimmer with brightness on DP 3 | [`SimpleDimmer2`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#simple-dimmers--wled-dimmers) | On/off and brightness; same as `SimpleDimmer` with `"dpBrightness": 3` |
 | Dimmer that powers a WLED strip | [`WledDimmer`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#simple-dimmers--wled-dimmers) | Brightness synced to WLED; WLED effect switches |
 | Multi-gang light switch | [`CustomMultiLight`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#multi-channel-light-switches) | One light per channel |
+| Multi-gang light switch with a separate accessory per gang | [`MultiLight`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#multi-gang-light-switches-with-separate-accessories) | One accessory per gang, each with its own room |
 
 **Plugs, power strips and switches**
 
@@ -73,6 +74,8 @@ Choose the `type` that matches your device. Each type links to its options and e
 | Power strip with non-sequential data points | [`CustomMultiOutlet`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#non-sequential-power-strips) | Named outlets mapped to data points |
 | Plug with a colour light | [`RGBTWOutlet`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#outlets-with-white-and-color-lights) | Outlet plus colour light; optional energy readings |
 | Wall switch, one or more gangs | [`Switch`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#switch) | One switch per gang |
+
+HomeKit puts all channels of a multi-gang switch or power strip in the same room. To give each one its own room, set [`separateAccessories`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#separate-accessories-for-each-gang).
 
 **Climate and air**
 
@@ -85,7 +88,7 @@ Choose the `type` that matches your device. Each type links to its options and e
 | Ceiling fan with a light | [`FanLight`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#smart-fan-with-light) | Fan speed and direction; light with brightness and colour temperature |
 | Air purifier | [`AirPurifier`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#air-purifiers) | Speed, auto mode, child lock; optional air-quality sensor |
 | Dehumidifier | [`Dehumidifier`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#dehumidifiers) | Target humidity, fan speed, room humidity and temperature, child lock |
-| Aroma diffuser or humidifier | [`OilDiffuser`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#oil-diffusers--humidifiers)¹ | Mist level; optional colour light |
+| Aroma diffuser or humidifier | [`OilDiffuser`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#oil-diffusers--humidifiers) | Mist level; optional colour light |
 
 **Blinds, garage doors and gates**
 
@@ -102,7 +105,7 @@ Choose the `type` that matches your device. Each type links to its options and e
 | Device | `type` | In HomeKit |
 | --- | --- | --- |
 | Multi-zone irrigation controller | [`IrrigationSystem`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#irrigation-systems--sprinklers) | A valve per zone with its own timer, battery, rain sensor; works over the cloud for battery-powered timers |
-| Single valve, sprinkler or faucet | [`watervalve`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#water-valves--single-sprinklers)¹ | Valve with an optional run timer |
+| Single valve, sprinkler or faucet | [`watervalve`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#water-valves--single-sprinklers) | Valve with an optional run timer |
 
 **Sensors**
 
@@ -115,8 +118,6 @@ Choose the `type` that matches your device. Each type links to its options and e
 | Wi-Fi IR blaster with a temperature and humidity sensor (S06, S09) | [`IRBlaster`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/IR-Blasters.md) | Temperature and humidity |
 
 Contact, smoke and leak sensors also work through the [Tuya Cloud fallback](#tuya-cloud-fallback), which covers sensors behind a gateway (such as Zigbee sensors).
-
-¹ Not in the Homebridge UI's type list yet. Add these in the UI's JSON config editor or in `config.json`.
 
 **Device not listed?** Most Tuya devices differ only in their data points, so pick the closest type and adjust it (see [Data points](#data-points-dps)). The [community device configs](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/User-documented-device-config.md) collect setups other users have confirmed. If nothing fits, [open a New Device issue](https://github.com/adrianjagielak/homebridge-tuya-plus/issues/new?template=new-device.md).
 
@@ -170,6 +171,8 @@ If a control doesn't work as expected, the device probably uses different data p
 
 This plugin keeps homebridge-tuya's `TuyaLan` platform, its device types and the way it identifies accessories, so an existing config works as it is. Back up Homebridge, uninstall `homebridge-tuya` (two plugins can't both provide `TuyaLan`), then install this plugin and restart. Keep it on the same bridge as before, and HomeKit should recognise the accessories it already knows, with their rooms and automations.
 
+Coming from `homebridge-tuya-community`? The same steps apply. If you use its multi-gang light types, read [how to keep those lights](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#coming-from-homebridge-tuya-community) before you start Homebridge with this plugin.
+
 ## Configuration
 
 Everything lives in one `TuyaLan` platform block. The Homebridge UI's settings form covers nearly all of it; the tables below are a reference for editing `config.json` directly.
@@ -198,6 +201,8 @@ These options apply to every device type:
 | `version` | Tuya protocol version (`3.1` to `3.5`) for a device reached through `ip`. Detected automatically when the device is discovered; an undiscovered device without it is assumed to use `3.5`. |
 | `forceVersion` | Uses this protocol version even if the device advertises another. Only for devices that misbehave with their detected version. |
 | `manufacturer`, `model` | Shown in the accessory's details in the Home app. |
+| `serialNumber` | Serial number shown in the Home app, at least 2 characters. Default: the end of the device's `id`. |
+| `firmwareVersion` | Firmware version shown in the Home app, as a version number like `"1.2.3"`. It's only a label: the plugin doesn't read the real version from the device. |
 
 All other options are specific to a type, such as data-point overrides, speed counts or temperature ranges. The [device type reference](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md) documents each one with its default.
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 const YAML = require('yaml');
-const fs = require('fs-extra');
+const fs = require('fs');
 const path = require('path');
 const program = require('commander');
 const crypto = require('crypto');
@@ -41,8 +41,10 @@ const decodeLine = (key, input, log = true) => {
     let buffer = Buffer.from(input, encoding);
     const raw = Buffer.from(input, encoding);
     const len = buffer.length;
-    if (buffer.readUInt32BE(0) !== 0x000055aa || buffer.readUInt32BE(len - 4) !== 0x0000aa55) {
-        console.log("*** Input doesn't match the expected signature:", buffer.readUInt32BE(0).toString(16).padStart(8, '0'), buffer.readUInt32BE(len - 4).toString(16).padStart(8, '0'));
+    // Header, CRC and suffix alone take 24 bytes; reading a shorter one throws.
+    if (len < 24 || buffer.readUInt32BE(0) !== 0x000055aa || buffer.readUInt32BE(len - 4) !== 0x0000aa55) {
+        console.log("*** Input doesn't match the expected signature:", buffer.slice(0, 4).toString('hex'), buffer.slice(-4).toString('hex'));
+        return;
     }
 
     // Try 3.3
