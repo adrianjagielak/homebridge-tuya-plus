@@ -210,8 +210,9 @@ describe('watervalve: "off" at the end of the run timer', () => {
     // Ends one second into the run.
     const running = async options => {
         const setup = await valve(options);
-        await setup.char(Active).write(1);
+        const turnedOn = setup.char(Active).write(1);
         await wait(SECOND);
+        await turnedOn;
         expect(setup.valves.state[1]).toBe(true);
         expect(setup.char(InUse).value).toBe(1);
         return setup;
@@ -573,6 +574,87 @@ describe('watervalve: "off" at the end of the run timer', () => {
         expect(char(InUse).value).toBe(0);
     });
 
+    test('turning the valve off in HomeKit is sent once when it gets through', async () => {
+        const { lan, valves, char, log } = await running();
+        await char(Active).write(0);
+        await wait(5 * MINUTE);
+
+        expect(lan.commands).toEqual([{ 1: 1 }, { 1: 0 }]);
+        expect(valves.state[1]).toBe(false);
+        expect(char(Active).history).toEqual([0, 1, 0]);
+        expect(char(InUse).history).toEqual([0, 1, 0]);
+        expect(log.warn).not.toHaveBeenCalled();
+    });
+
+    test('turning the valve off in HomeKit is not forgotten when it gets lost', async () => {
+        const { lan, valves, char } = await running({ context: { defaultDuration: 3600 } });
+        lan.fault = 'swallows';
+        await char(Active).write(0);
+        await wait(40 * SECOND);
+        lan.disconnect();
+        await wait(5 * SECOND);
+        lan.reconnect();
+        await wait(3 * SECOND);
+
+        expect(valves.state[1]).toBe(false);
+        expect(char(InUse).value).toBe(0);
+    });
+
+    test('turning the valve off in HomeKit is not forgotten when it fails', async () => {
+        const { lan, valves, char } = await running({ context: { defaultDuration: 3600 } });
+        lan.disconnect();
+        await expect(char(Active).write(0)).rejects.toBeInstanceOf(HAP.HapStatusError);
+        await wait(5 * SECOND);
+        expect(char(Active).value).toBe(1);
+        lan.reconnect();
+        await wait(3 * SECOND);
+
+        expect(valves.state[1]).toBe(false);
+        expect(char(Active).value).toBe(0);
+    });
+
+    test('an "off" that waits behind an "on" in progress does not end the new run', async () => {
+        const { cloud, valves, char } = await running({ lan: false, cloud: true, context: { defaultDuration: 600 } });
+        cloud.fault = 'rejects';
+        await wait(601 * SECOND);
+        cloud.fault = null;
+        cloud.delay = 10 * SECOND; // long enough for the next try to queue up
+        const turnedOn = char(Active).write(1);
+        await wait(MINUTE);
+        await turnedOn;
+
+        expect(valves.state[1]).toBe(true);
+        expect(char(InUse).value).toBe(1);
+    });
+
+    test('a valve that is gone before it reports that it opened is closed when it is back', async () => {
+        const { lan, valves, char } = await valve();
+        lan.fault = 'mute';
+        await char(Active).write(1);
+        await wait(SECOND);
+        expect(valves.state[1]).toBe(true);
+        lan.disconnect();
+        await wait(5 * MINUTE);
+        lan.reconnect();
+        await wait(3 * SECOND);
+
+        expect(valves.state[1]).toBe(false);
+    });
+
+    test.each([5 * SECOND, 30 * MINUTE])('setting the system clock back by %i ms does not hide a new run', async step => {
+        const { valves, char } = await valve();
+        valves.change({ 1: true });
+        valves.change({ 1: false });
+        await wait(SECOND);
+        jest.setSystemTime(Date.now() - step);
+        valves.change({ 1: true });
+        await wait(SECOND);
+        expect(char(InUse).value).toBe(1);
+        await wait(MINUTE);
+
+        expect(valves.state[1]).toBe(false);
+    });
+
     test('is sent in the type the device reports', async () => {
         const { lan } = await valve({ state: { 1: true } });
         await wait(61 * SECOND);
@@ -834,6 +916,20 @@ describe('irrigationsystem: "off" at the end of a zone\'s run', () => {
         expect(valves.state[1]).toBe(false);
     });
 
+    test('the timer of an "on" that was never sent does not end a run started at the device', async () => {
+        const { lan, valves, char } = await irrigation({ context: { defaultDuration: 600 } });
+        lan.disconnect();
+        await char(Active).write(1);
+        await wait(9 * MINUTE);
+        lan.reconnect();
+        await wait(SECOND);
+        valves.change({ 1: true });
+        await wait(9 * MINUTE);
+        expect(valves.state[1]).toBe(true);
+        await wait(2 * MINUTE);
+        expect(valves.state[1]).toBe(false);
+    });
+
     test('a zone that never opened is not worth a warning', async () => {
         const { lan, char, log } = await irrigation();
         lan.disconnect();
@@ -847,10 +943,10 @@ describe('irrigationsystem: "off" at the end of a zone\'s run', () => {
         expect(lan.commands).toEqual([]);
     });
 
-    test.each(['lan', 'cloud'])('neither is a configured zone that the device does not have (%s)', async transport => {
+    test.each(['lan', 'cloud'])('neither is a configured zone that the device does not have, and it is given up on soon (%s)', async transport => {
         const { char, log } = await (transport === 'lan' ? running : irrigation)({ lan: transport === 'lan', cloud: transport === 'cloud', context: { valveCount: 4 } });
         await char(Active, 3).write(1);
-        await wait(6 * MINUTE);
+        await wait(2.5 * MINUTE);
 
         expect(char(Active, 3).value).toBe(0);
         expect(char(InUse, 3).value).toBe(0);
@@ -890,7 +986,23 @@ describe('irrigationsystem: "off" at the end of a zone\'s run', () => {
         expect(valves.state[1]).toBe(false);
     });
 
-    test('a late report of the last "off" does not stop the timer of the next run', async () => {
+    test('a late report of the last "off" does not count for the next run, even if that is never reported', async () => {
+        const { lan, valves, char } = await running();
+        lan.fault = 'mute';
+        await char(Active).write(0);
+        await wait(SECOND);
+        expect(valves.state[1]).toBe(false);
+        await char(Active).write(1);
+        await wait(SECOND);
+        expect(valves.state[1]).toBe(true);
+        lan.receive({ 1: false });
+        lan.fault = null;
+        await wait(3 * MINUTE);
+
+        expect(valves.state[1]).toBe(false);
+    });
+
+    test('an "off" that is still on its way does not stop the timer of the next run', async () => {
         const { lan, cloud, valves, char } = await running({ cloud: true });
         lan.disconnect();
         cloud.delay = 5 * SECOND;
@@ -987,7 +1099,11 @@ describe('irrigationsystem: "off" at the end of a zone\'s run', () => {
         });
 
         test('our own countdown is not taken for a new run when its report comes before the reply', async () => {
-            const { cloud, valves, char } = await irrigation({ lan: false, cloud: true, countdown: 0, context: { defaultDuration: 600 } });
+            const { cloud, valves, char } = await running({ lan: false, cloud: true, countdown: 0, context: { defaultDuration: 600 } });
+            await char(Active).write(0);
+            await wait(5 * SECOND);
+            valves.change({ 17: 0 }); // the device resets it after a run
+            await wait(SECOND);
             cloud.delay = 2 * SECOND;
             await char(Active).write(1);
             await wait(SECOND);

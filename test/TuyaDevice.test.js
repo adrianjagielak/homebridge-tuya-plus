@@ -130,7 +130,7 @@ describe('TuyaDevice — reports', () => {
 
     test('from a read that began before the last report do not count', () => {
         const {lan, cloud, reports} = setUp();
-        const before = Date.now() - 1000;
+        const before = performance.now() - 1000;
         lan.emit('report', {'1': true});
         lan.connected = false;
         cloud.emit('report', {'1': false, switch_led: false, battery: 80}, before);
