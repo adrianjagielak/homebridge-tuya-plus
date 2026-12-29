@@ -52,7 +52,7 @@ const TuyaGateway = require('../lib/TuyaGateway');
 const makeHap = () => ({
     Characteristic: class { setProps() { return this; } getDefaultValue() { return 0; } },
     Formats: {FLOAT: 'float', UINT32: 'uint32', UINT16: 'uint16'},
-    Perms: {READ: 'pr', NOTIFY: 'ev', WRITE: 'pw'},
+    Perms: {PAIRED_READ: 'pr', PAIRED_WRITE: 'pw', NOTIFY: 'ev'},
     Categories: {OTHER: 1, SWITCH: 8, SPRINKLER: 28},
     Service: {AccessoryInformation: {UUID: '3E'}},
     uuid: {generate: s => 'uuid:' + s}
@@ -332,6 +332,33 @@ describe('TuyaLan — duplicate device ids', () => {
     test('a repeated fake id is configured once', () => {
         run({devices: [SW({fake: true}), SW({fake: true})]});
         expect(TuyaAccessory).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('TuyaLan — restoring cached energy characteristics', () => {
+    const VOLTS_UUID = 'E863F10A-079E-48FF-8F27-9C2605A29F52';
+    const makeCharacteristic = (UUID, perms) => ({
+        UUID,
+        props: {perms},
+        setProps(props) { Object.assign(this.props, props); return this; }
+    });
+
+    test('replaces the null permission older versions cached on Homebridge 2, and touches nothing else', () => {
+        const PlatformAccessory = function() {};
+        let cls;
+        factory({platformAccessory: PlatformAccessory, hap: makeHap(), registerPlatform: (n, p, c) => { cls = c; }});
+        const platform = new cls(makeLog(), {devices: [SW()]}, makeApi());
+
+        const volts = makeCharacteristic(VOLTS_UUID, [null, 'ev']);
+        const name = makeCharacteristic('23', ['pr']);
+        const accessory = Object.assign(new PlatformAccessory(), {
+            UUID: platform._expectedUUIDs[0],
+            services: [{UUID: '47', characteristics: [name, volts]}]
+        });
+        platform.configureAccessory(accessory);
+
+        expect(volts.props.perms).toEqual(['pr', 'ev']);
+        expect(name.props.perms).toEqual(['pr']);
     });
 });
 

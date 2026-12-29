@@ -82,7 +82,8 @@ const HAP = {
         AccessoryInformation: { UUID: '3E' },
     },
     Formats: { FLOAT: 'float', UINT32: 'uint32', UINT16: 'uint16' },
-    Perms: { READ: 'pr', NOTIFY: 'ev', WRITE: 'pw' },
+    // Homebridge 2 removed the READ/WRITE aliases, so they are left out here too.
+    Perms: { PAIRED_READ: 'pr', PAIRED_WRITE: 'pw', NOTIFY: 'ev' },
     // Subset of hap-nodejs HAPStatus + the HapStatusError class, so accessories
     // can signal "No Response" the proper way (throw a HapStatusError from a
     // get/set handler) and tests can assert on it.
