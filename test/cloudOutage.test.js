@@ -5,7 +5,9 @@ const TuyaDevice = require('../lib/TuyaDevice');
 const ContactSensorAccessory = require('../lib/ContactSensorAccessory');
 const SmokeSensorAccessory = require('../lib/SmokeSensorAccessory');
 const LeakSensorAccessory = require('../lib/LeakSensorAccessory');
-const {HAP, makeMockPlatform, makeMockAccessory, mockServicesByType} = require('./support/mocks');
+const SwitchAccessory = require('../lib/SwitchAccessory');
+const IrrigationSystemAccessory = require('../lib/IrrigationSystemAccessory');
+const {HAP, makeInstance, makeMockPlatform, makeMockAccessory, mockServicesByType} = require('./support/mocks');
 
 // Retries are spread out randomly by up to half of their delay.
 const FIRST_RETRY = 7500;
@@ -55,7 +57,6 @@ describe('a lost cloud connection', () => {
 
         messaging.lose();
         expect(device.connected).toBe(false);
-        await expect(device.update({switch: true})).resolves.toBe(false);
 
         messaging.restore();
         expect(device.connected).toBe(false); // nothing was read yet
@@ -93,11 +94,60 @@ describe('a lost cloud connection', () => {
         expect(device.connected).toBe(false);
     });
 
-    test('changes nothing without a realtime stream', async () => {
-        const {device, api} = await makeDevice({messaging: null});
+    test.each([true, false])('changes nothing without a realtime stream (device online: %p)', async online => {
+        const api = makeApi(status(false));
+        api.getDeviceInfo.mockResolvedValue({online});
+        const {device} = await makeDevice({messaging: null, api});
         await jest.advanceTimersByTimeAsync(3600000);
-        expect(device.connected).toBe(true);
+        expect(device.connected).toBe(online);
         expect(api.getStatus).toHaveBeenCalledTimes(1);
+        expect(api.getDeviceInfo).toHaveBeenCalledTimes(1);
+    });
+
+    test('commands are still sent, even one that matches the last known state', async () => {
+        const {device, api, messaging} = await makeDevice();
+        const {instance} = makeInstance(SwitchAccessory);
+        instance.device = device;
+        messaging.lose();
+
+        await instance.setStateAsync('switch', false);
+        expect(api.sendCommands).toHaveBeenCalledWith('dev1', [{code: 'switch', value: false}]);
+
+        instance.setPower('switch', true);
+        await jest.advanceTimersByTimeAsync(500);
+        expect(api.sendCommands).toHaveBeenLastCalledWith('dev1', [{code: 'switch', value: true}]);
+        expect(() => instance.getStateAsync('switch')).toThrow(HAP.HapStatusError);
+    });
+
+    test('a command that fails is an error in HomeKit, but not another line in the log', async () => {
+        const {device, api, messaging, log} = await makeDevice();
+        const {instance} = makeInstance(SwitchAccessory);
+        instance.device = device;
+        api.sendCommands.mockRejectedValue(new Error('getaddrinfo ENOTFOUND'));
+        messaging.lose();
+        await expect(instance.setStateAsync('switch', true)).rejects.toMatchObject({hapStatus: -70402});
+        expect(log.error).not.toHaveBeenCalled();
+    });
+
+    test('no command is sent to a device that Tuya lists as offline', async () => {
+        const {device, api, messaging} = await makeDevice();
+        api.getDeviceInfo.mockResolvedValue({online: false});
+        messaging.emit('online');
+        await settle();
+        await expect(device.update({switch: true})).resolves.toBe(false);
+        expect(api.sendCommands).not.toHaveBeenCalled();
+    });
+
+    test('an irrigation zone is still switched off when its time is up', async () => {
+        const {device, api, messaging} = await makeDevice({api: makeApi([{code: 'switch_1', value: true}])});
+        const {instance} = makeInstance(IrrigationSystemAccessory);
+        instance.device = device;
+        instance._debounce = 100;
+        instance._pendingWrite = null;
+        messaging.lose();
+        instance._queueWrite('switch_1', false);
+        await jest.advanceTimersByTimeAsync(100);
+        expect(api.sendCommands).toHaveBeenCalledWith('dev1', [{code: 'switch_1', value: false}]);
     });
 
     test('logs nothing per device above debug', async () => {
@@ -126,6 +176,19 @@ describe('a lost cloud connection', () => {
         expect(change).toHaveBeenCalledTimes(1);
         expect(messaging.subscribeDevice).toHaveBeenCalledTimes(1);
     });
+
+    test('a device that is set up during an outage can use cloud codes over the LAN', async () => {
+        const messaging = makeMessaging();
+        messaging.lost = true;
+        const api = makeApi([]);
+        api.getShadowProperties = jest.fn().mockResolvedValue([{code: 'switch', dp_id: 1, value: false}]);
+        const {device} = await makeDevice({messaging, api, key: '0123456789abcdef', connect: false});
+        attachLan(device, {'1': true});
+        device._connect();
+        await settle();
+        expect(device.connected).toBe(true);
+        expect(device.state.switch).toBe(true);
+    });
 });
 
 describe('catching up after a gap in the stream', () => {
@@ -145,15 +208,74 @@ describe('catching up after a gap in the stream', () => {
         const {device, api, messaging} = await makeDevice();
         api.getStatus.mockRejectedValue(new Error('request timed out'));
         messaging.emit('online'); // a renewal or a short drop
-        await settle();
+        await jest.advanceTimersByTimeAsync(29000);
         expect(device.connected).toBe(true);
-        await jest.advanceTimersByTimeAsync(60000);
+        await jest.advanceTimersByTimeAsync(1000);
         expect(device.connected).toBe(false);
 
         api.getStatus.mockResolvedValue(status(true));
-        await jest.advanceTimersByTimeAsync(90000);
+        await jest.advanceTimersByTimeAsync(60000);
         expect(device.connected).toBe(true);
         expect(device.state.switch).toBe(true);
+    });
+
+    test('a stream that keeps dropping neither hides failed reads nor floods the API', async () => {
+        const {device, api, messaging} = await makeDevice();
+        api.getStatus.mockClear();
+        api.getStatus.mockRejectedValue(new Error('too many requests'));
+        for (let seconds = 0; seconds < 120; seconds += 2) {
+            messaging.emit('online');
+            await jest.advanceTimersByTimeAsync(2000);
+        }
+        expect(device.connected).toBe(false);
+        expect(api.getStatus.mock.calls.length).toBeLessThan(5);
+
+        api.getStatus.mockResolvedValue(status(true));
+        await jest.advanceTimersByTimeAsync(FIRST_RETRY);
+        expect(device.connected).toBe(true);
+    });
+
+    test.each([
+        ['nothing', []],
+        ['only other values', [{code: 'battery_percentage', value: 80}]]
+    ])('a reply with %s does not confirm the old state', async (_, reply) => {
+        const {device, api, messaging} = await makeDevice();
+        messaging.lose();
+        api.getStatus.mockResolvedValue(reply);
+        messaging.restore();
+        await settle();
+        expect(device.connected).toBe(false);
+
+        api.getStatus.mockResolvedValue(status(true));
+        await jest.advanceTimersByTimeAsync(FIRST_RETRY);
+        expect(device.connected).toBe(true);
+        expect(device.state.switch).toBe(true);
+    });
+
+    test('a read that followed a command does not undo a newer one', async () => {
+        const {device, api, messaging} = await makeDevice();
+        let finishRead;
+        api.getStatus.mockReturnValueOnce(new Promise(resolve => { finishRead = resolve; }));
+        await device.update({switch: true});
+        await jest.advanceTimersByTimeAsync(2000); // the read after a command starts
+        messaging.lose();
+        api.getStatus.mockResolvedValue(status(true));
+        messaging.restore();
+        await settle();
+        finishRead(status(false));
+        await settle();
+        expect(device.state.switch).toBe(true);
+    });
+
+    test('the cloud stays available as a fallback when a read fails while the LAN works', async () => {
+        const {device, api, messaging} = await makeDevice({key: '0123456789abcdef'});
+        const lan = attachLan(device, {'1': true});
+        messaging.lose();
+        api.getStatus.mockRejectedValueOnce(new Error('too many requests'));
+        messaging.restore();
+        await jest.advanceTimersByTimeAsync(FIRST_RETRY);
+        lan.connected = false;
+        expect(device.connected).toBe(true);
     });
 
     test('a read that was running when the stream was lost does not count', async () => {
@@ -190,9 +312,27 @@ describe('catching up after a gap in the stream', () => {
         await settle();
         expect(device.connected).toBe(false);
 
+        api.getDeviceInfo.mockRejectedValueOnce(new Error('too many requests')); // proves nothing
         api.getDeviceInfo.mockResolvedValue({online: true});
         await jest.advanceTimersByTimeAsync(FIRST_RETRY);
+        expect(device.connected).toBe(false);
+        await jest.advanceTimersByTimeAsync(FIRST_RETRY * 2);
         expect(device.connected).toBe(true);
+    });
+
+    test('a report outweighs an older answer that the device is offline', async () => {
+        const {device, api, messaging} = await makeDevice();
+        messaging.lose();
+        let finishRead;
+        api.getDeviceInfo.mockResolvedValue({online: false});
+        api.getStatus.mockReturnValueOnce(new Promise(resolve => { finishRead = resolve; }));
+        messaging.restore();
+        await settle();
+        messaging.report(status(true));
+        finishRead(status(false));
+        await settle();
+        expect(device.connected).toBe(true);
+        expect(device.state.switch).toBe(true);
     });
 
     test('a device Tuya lists as offline is reachable again as soon as it reports', async () => {

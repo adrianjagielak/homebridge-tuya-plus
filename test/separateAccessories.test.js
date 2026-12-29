@@ -244,6 +244,7 @@ describe('with separateAccessories', () => {
         const { platform, accessories } = start([]);
         const device = new TuyaDevice({ ...makeConfig({ separateAccessories: true }), UUID: DEVICE_UUID, log: platform.log, connect: false });
         device.cloud = Object.assign(new EventEmitter(), {
+            acceptsCommands: true,
             connected: true,
             state: { 1: true, switch_1: true, 2: false, switch_2: false },
             codeByDpId: { 1: 'switch_1', 2: 'switch_2' },
