@@ -364,6 +364,17 @@ describe('IrrigationSystemAccessory — write batching (one Tuya command)', () =
         jest.advanceTimersByTime(500);
         expect(device.update).not.toHaveBeenCalled();
     });
+
+    test('a zone is switched off on time while only the cloud\'s realtime connection is lost', () => {
+        const { device } = makeHarness({ '1': true }, { defaultDuration: 60 });
+        jest.advanceTimersByTime(59 * 1000);
+        device.update.mockClear();
+
+        device.connected = false;
+        device.acceptsCommands = true;
+        jest.advanceTimersByTime(2000);
+        expect(device.update).toHaveBeenCalledWith({ '1': false });
+    });
 });
 
 describe('IrrigationSystemAccessory — master (whole-system) toggle', () => {

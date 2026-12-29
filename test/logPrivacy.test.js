@@ -345,7 +345,7 @@ describe('the Tuya Cloud', () => {
             await device._connect();
             await device._refreshState();
             await device._catchupOnce();
-            device.connected = true;
+            device._online = true;
             await device.update({ switch_1: true });
             await messaging._connect().catch(ex => log(ex.message));
         }

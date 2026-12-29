@@ -216,6 +216,14 @@ describe('IRAirConditionerAccessory', () => {
         expect(characteristic(Service.HeaterCooler, TargetHeaterCoolerState).get()).toBe(TargetHeaterCoolerState.COOL);
     });
 
+    test('still sends while only the state of the blaster is unknown', () => {
+        const {characteristic, device, settle, sent} = startAc({saved: {irState: {power: true, mode: 'cool', temp: 24, fan: 'low'}}});
+        Object.assign(device, {connected: false, acceptsCommands: true});
+        characteristic(Service.HeaterCooler, Active).set(Active.INACTIVE);
+        settle();
+        expect(sent()).toEqual(['off']);
+    });
+
     test('rotation speed steps map to the learned fan speeds', () => {
         const {characteristic, assumed} = startAc();
         const speed = characteristic(Service.HeaterCooler, Characteristic.RotationSpeed);

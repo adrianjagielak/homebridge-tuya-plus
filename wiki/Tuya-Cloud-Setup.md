@@ -72,6 +72,10 @@ Your **Access Secret** and app password are sensitive. Keep them only in your Ho
 
 ## Troubleshooting
 
+### Every cloud device shows "No Response" at once
+
+The plugin lost its realtime connection to Tuya for more than a few seconds, so it can no longer tell whether the last known state is still true. The log says `Tuya Cloud realtime connection lost`. Devices that are reachable over the LAN keep working. The plugin reconnects by itself, reads the current state of every device, and then shows them again. Until then, most commands, such as switching a device or a valve off, are still sent and get through if Tuya's API can be reached.
+
 ### A device reads fine over the cloud but won't accept commands (`command or value not support`, code `2008` / `2003`)
 
 The plugin controls devices through Tuya's current **`iot-03`** device API (`POST /v1.0/iot-03/devices/{id}/commands`), the same one tinytuya and the official Tuya Homebridge plugin use. That works for almost everything.

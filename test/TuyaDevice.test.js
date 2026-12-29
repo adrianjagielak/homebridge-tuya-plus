@@ -23,6 +23,7 @@ const log = {info: () => {}, warn: () => {}, error: () => {}, debug: () => {}};
 function fakeBackend(extra = {}) {
     const b = new EventEmitter();
     b.connected = false;
+    Object.defineProperty(b, 'acceptsCommands', {get: () => b.connected});
     b.state = {};
     b.update = jest.fn().mockReturnValue(true);
     b.codeByDpId = {};
