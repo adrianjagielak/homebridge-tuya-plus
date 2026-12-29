@@ -1,6 +1,8 @@
 'use strict';
 
 const crypto = require('crypto');
+const EventEmitter = require('events');
+const https = require('https');
 const TuyaCloudApi = require('../lib/TuyaCloudApi');
 
 const EMPTY_SHA = crypto.createHash('sha256').update('').digest('hex');
@@ -211,6 +213,41 @@ describe('TuyaCloudApi — endpoints', () => {
         api._httpsRequest = jest.fn();
         await expect(api.sendProperties('dev', [])).resolves.toBe(true);
         expect(api._httpsRequest).not.toHaveBeenCalled();
+    });
+
+    // The property endpoint is tried after these errors only. Hiding private
+    // values in the message must not change that.
+    test.each([
+        ['the code', {success: false, code: 2008, msg: 'x'.repeat(5000)}, true],
+        ['the message', {success: false, code: 1100, msg: 'command or value not support: {"code":"gate_switch"}'}, true],
+        ['another error', {success: false, code: 1106, msg: 'permission deny'}, false]
+    ])('an instruction the device does not have is recognised by %s', async (_, response, expected) => {
+        const api = ready();
+        api._httpsRequest = async () => response;
+        const error = await api.sendCommands('dev', [{code: 'switch_1', value: true}]).catch(ex => ex);
+        expect(TuyaCloudApi.isInstructionMismatch(error)).toBe(expected);
+    });
+
+    test.each([
+        ['command or value not support: gate_switch', true],
+        ['{"success":false,"code":2008,"msg":"command or value not support', true],
+        ['<html>Bad Gateway</html>', false]
+    ])('it is also recognised in a response that is not JSON: %s', async (body, expected) => {
+        const api = ready();
+        jest.spyOn(https, 'request').mockImplementation((options, onResponse) => {
+            const request = Object.assign(new EventEmitter(), {setTimeout: jest.fn(), write: jest.fn()});
+            request.end = () => {
+                const response = Object.assign(new EventEmitter(), {statusCode: 400, setEncoding: jest.fn()});
+                onResponse(response);
+                response.emit('data', body);
+                response.emit('end');
+            };
+            return request;
+        });
+        const error = await api.sendCommands('dev', [{code: 'switch_1', value: true}]).catch(ex => ex);
+        jest.restoreAllMocks();
+        expect(error.message).toContain('non-JSON (HTTP 400)');
+        expect(TuyaCloudApi.isInstructionMismatch(error)).toBe(expected);
     });
 
     test('getMqttConfig posts the expected body and returns the broker config', async () => {

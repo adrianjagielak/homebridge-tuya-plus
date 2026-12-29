@@ -137,6 +137,26 @@ describe('every device type', () => {
         expectPrivate(lines);
     });
 
+    // The data point holds something else than the type expects, which is when the
+    // unusual values are logged, at any level.
+    test.each([['GarageDoor', 2], ['SimpleGarageDoor', 105], ['SimpleBlinds', 1], ['AirPurifier', 3]])('%s with a door code as its state', (type, dp) => {
+        const { log, lines } = makeLog();
+        const platform = new TuyaLan(log, { devices: [] }, { hap, on: jest.fn() });
+        platform.registerPlatformAccessories = jest.fn();
+        platform._updateAccessoryInformation = jest.fn();
+        const state = { [dp]: Number(PRIVATE.doorCode), unlock_password: Number(PRIVATE.doorCode) };
+        const device = Object.assign(new EventEmitter(), {
+            context: { id: DEVICE_ID, name: 'Device', UUID: 'uuid', type }, state, connected: true, _connect: jest.fn(),
+            cloud: { codeByDpId: { [dp]: 'unlock_password' } }
+        });
+        platform.addAccessory(device);
+        device.emit('change', state, state);
+        device.emit('change', { [dp]: Number(PRIVATE.doorCode) }, state);
+
+        expect(lines.join('\n')).toMatch(/UNKNOWN STAT|unknown state DP|saw change to|Unhandled/);
+        expectPrivate(lines);
+    });
+
     test('settings that are quoted in an error', () => {
         const { log, lines } = makeLog();
         const platform = new TuyaLan(log, { devices: [] }, { hap, on: jest.fn() });

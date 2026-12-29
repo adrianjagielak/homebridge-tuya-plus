@@ -121,6 +121,7 @@ complaint. The bar for a non-debug line is high.
   their logs into public issues. Anything that comes from a device, from Tuya or
   from the config, other than a device's name and id, goes through
   `lib/LogRedaction.js` first: data points through `describeDps`/`describeDp`,
+  along with the `TuyaDevice`, which can tell what a numeric id stands for;
   messages through `describeData`/`describePayload`, raw frames through
   `describeFrame`, and errors through `describeError`/`describeStack` (they often
   quote what they failed on). It shows what is known to be harmless and hides the
