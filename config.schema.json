@@ -196,6 +196,10 @@
                   "enum": ["CustomMultiLight"]
                 },
                 {
+                  "title": "Multi-gang Light Switch (separate accessories)",
+                  "enum": ["MultiLight"]
+                },
+                {
                   "title": "Air Conditioner",
                   "enum": ["AirConditioner"]
                 },
@@ -694,6 +698,14 @@
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['MultiOutlet'].includes(model.devices[arrayIndices].type);"
               }
             },
+            "lightCount": {
+              "type": "integer",
+              "placeholder": "3",
+              "description": "The number of gangs, using data points 1 and up. Each becomes its own accessory.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['MultiLight'].includes(model.devices[arrayIndices].type);"
+              }
+            },
             "outlets": {
               "type": "array",
               "orderable": false,
@@ -729,6 +741,14 @@
               },
               "condition": {
                 "functionBody": "return !!(model.devices && model.devices[arrayIndices] && ['CustomMultiLight'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].lights && model.devices[arrayIndices].lights.length);"
+              }
+            },
+            "separateAccessories": {
+              "title": "Separate accessory for each gang",
+              "type": "boolean",
+              "description": "Lets you put each gang in a different room. Turning this on or off adds the gangs to HomeKit as new accessories, so their rooms and automations have to be set up again.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Switch', 'MultiOutlet', 'CustomMultiOutlet', 'CustomMultiLight'].includes(model.devices[arrayIndices].type);"
               }
             },
             "noCool": {

@@ -13,6 +13,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const SeparateGangsAccessory = require('../lib/SeparateGangsAccessory');
 
 const indexSource = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
 
@@ -57,6 +58,27 @@ describe('platform alias shared with homebridge-tuya', () => {
 
     test("PLATFORM_NAME is 'TuyaLan'", () => {
         expect(indexSource).toMatch(/const\s+PLATFORM_NAME\s*=\s*'TuyaLan'\s*;/);
+    });
+});
+
+// Gangs shown as separate accessories. The light UUIDs are also the ones
+// homebridge-tuya-community uses, so its users keep their lights when they switch.
+describe('gang UUIDs', () => {
+    const listGang = Accessory => SeparateGangsAccessory.listGangs(
+        Accessory,
+        { name: 'Wall', outlets: [{ name: 'Yard', dp: 2 }], lightCount: 2, outletCount: 2, switchCount: 2 },
+        'f7bd0a51-7bb8-4405-9ea6-d3da81023f2f',
+        { generate: hapGenerate },
+    ).find(({ dp }) => dp === '2').UUID;
+
+    test.each([
+        ['MultiLight', '7c855a20-552b-4db6-a588-0948bf7e1657'],
+        ['CustomMultiLight', '7c855a20-552b-4db6-a588-0948bf7e1657'],
+        ['MultiOutlet', '6460e49e-8831-4f48-84de-93acb0ac2e90'],
+        ['CustomMultiOutlet', '6460e49e-8831-4f48-84de-93acb0ac2e90'],
+        ['Switch', '5bfb7bf8-0635-439d-95cd-8bf477bcd62b'],
+    ])('%s is stable', (type, uuid) => {
+        expect(listGang(require(`../lib/${type}Accessory`))).toBe(uuid);
     });
 });
 

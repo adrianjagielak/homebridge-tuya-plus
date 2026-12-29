@@ -63,6 +63,7 @@ Choose the `type` that matches your device. Each type links to its options and e
 | Dimmer with brightness on DP 3 | [`SimpleDimmer2`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#simple-dimmers--wled-dimmers) | On/off and brightness; same as `SimpleDimmer` with `"dpBrightness": 3` |
 | Dimmer that powers a WLED strip | [`WledDimmer`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#simple-dimmers--wled-dimmers) | Brightness synced to WLED; WLED effect switches |
 | Multi-gang light switch | [`CustomMultiLight`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#multi-channel-light-switches) | One light per channel |
+| Multi-gang light switch with a separate accessory per gang | [`MultiLight`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#multi-gang-light-switches-with-separate-accessories) | One accessory per gang, each with its own room |
 
 **Plugs, power strips and switches**
 
@@ -73,6 +74,8 @@ Choose the `type` that matches your device. Each type links to its options and e
 | Power strip with non-sequential data points | [`CustomMultiOutlet`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#non-sequential-power-strips) | Named outlets mapped to data points |
 | Plug with a colour light | [`RGBTWOutlet`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#outlets-with-white-and-color-lights) | Outlet plus colour light; optional energy readings |
 | Wall switch, one or more gangs | [`Switch`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#switch) | One switch per gang |
+
+HomeKit puts all channels of a multi-gang switch or power strip in the same room. To give each one its own room, set [`separateAccessories`](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#separate-accessories-for-each-gang).
 
 **Climate and air**
 
@@ -166,6 +169,8 @@ If a control doesn't work as expected, the device probably uses different data p
 ### Switching from homebridge-tuya
 
 This plugin keeps homebridge-tuya's `TuyaLan` platform, its device types and the way it identifies accessories, so an existing config works as it is. Back up Homebridge, uninstall `homebridge-tuya` (two plugins can't both provide `TuyaLan`), then install this plugin and restart. Keep it on the same bridge as before, and HomeKit should recognise the accessories it already knows, with their rooms and automations.
+
+Coming from `homebridge-tuya-community`? The same steps apply. If you use its multi-gang light types, read [how to keep those lights](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md#coming-from-homebridge-tuya-community) before you start Homebridge with this plugin.
 
 ## Configuration
 

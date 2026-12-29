@@ -11,6 +11,8 @@ const SimpleLightAccessory = require('./lib/SimpleLightAccessory');
 const MultiOutletAccessory = require('./lib/MultiOutletAccessory');
 const CustomMultiOutletAccessory = require('./lib/CustomMultiOutletAccessory');
 const CustomMultiLightAccessory = require('./lib/CustomMultiLightAccessory');
+const MultiLightAccessory = require('./lib/MultiLightAccessory');
+const SeparateGangsAccessory = require('./lib/SeparateGangsAccessory');
 const RGBTWLightAccessory = require('./lib/RGBTWLightAccessory');
 const RGBTWOutletAccessory = require('./lib/RGBTWOutletAccessory');
 const TWLightAccessory = require('./lib/TWLightAccessory');
@@ -66,6 +68,7 @@ const CLASS_DEF = {
   multioutlet: MultiOutletAccessory,
   custommultioutlet: CustomMultiOutletAccessory,
   custommultilight: CustomMultiLightAccessory,
+  multilight: MultiLightAccessory,
   airconditioner: AirConditionerAccessory,
   airpurifier: AirPurifierAccessory,
   dehumidifier: DehumidifierAccessory,
@@ -112,6 +115,20 @@ function coerceBoolean(value, defaultValue) {
       : typeof value === 'number'
         ? value !== 0
         : df;
+}
+
+// The gangs a device shows as accessories of their own, or null when the whole
+// device is one accessory. Throws when its type or gangs are not valid.
+function getSeparateGangs(device, deviceUUID) {
+  const Accessory = CLASS_DEF[('' + device.type).trim().toLowerCase()];
+  if (!Accessory) throw new Error(`Unknown device type ${device.type}`);
+  if (!Accessory.getGangs) return null;
+  if (
+    Accessory !== MultiLightAccessory &&
+    !coerceBoolean(device.separateAccessories)
+  )
+    return null;
+  return SeparateGangsAccessory.listGangs(Accessory, device, deviceUUID, UUID);
 }
 
 // Config text for an AccessoryInformation field, or '' when it is missing or too
@@ -193,13 +210,47 @@ class TuyaLan {
       return false;
     }
 
-    this._expectedUUIDs = this.config.devices.map((device) =>
-      UUID.generate(UUID_SEED + (device.fake ? ':fake:' : ':') + device.id),
-    );
+    this._setExpectedAccessories();
 
     this.api.on('didFinishLaunching', () => {
       this.discoverDevices();
     });
+  }
+
+  // Every other cached accessory is removed, and HomeKit then forgets its room
+  // and automations. A mistake in a device's settings must not cost the user
+  // that, so while there is one, all of the device's accessories are kept.
+  _setExpectedAccessories() {
+    this._expectedUUIDs = [];
+    this._unusableDeviceUUIDs = [];
+    const seenUUIDs = new Set(); // discoverDevices() ignores duplicates as well
+
+    this.config.devices.forEach((device) => {
+      const deviceUUID = UUID.generate(
+        UUID_SEED + (device.fake ? ':fake:' : ':') + device.id,
+      );
+      if (seenUUIDs.has(deviceUUID)) return;
+      seenUUIDs.add(deviceUUID);
+
+      let gangs = null;
+      try {
+        gangs = getSeparateGangs(device, deviceUUID);
+      } catch (ex) {
+        this._unusableDeviceUUIDs.push(deviceUUID);
+      }
+      if (gangs) this._expectedUUIDs.push(...gangs.map((gang) => gang.UUID));
+      else this._expectedUUIDs.push(deviceUUID);
+    });
+  }
+
+  _isExpected(accessory) {
+    // also checks null objects or empty config - this._expectedUUIDs
+    if (!(accessory instanceof PlatformAccessory) || !this._expectedUUIDs)
+      return false;
+    return (
+      this._expectedUUIDs.includes(accessory.UUID) ||
+      this._unusableDeviceUUIDs.includes(accessory.context?.deviceUUID)
+    );
   }
 
   discoverDevices() {
@@ -661,12 +712,7 @@ class TuyaLan {
   }
 
   configureAccessory(accessory) {
-    // also checks null objects or empty config - this._expectedUUIDs
-    if (
-      accessory instanceof PlatformAccessory &&
-      this._expectedUUIDs &&
-      this._expectedUUIDs.includes(accessory.UUID)
-    ) {
+    if (this._isExpected(accessory)) {
       this.cachedAccessories.set(accessory.UUID, accessory);
       this._repairEnergyPermissions(accessory);
       // HAP's camera controller owns these. No device state report updates them,
@@ -736,14 +782,51 @@ class TuyaLan {
 
   addAccessory(device) {
     const deviceConfig = device.context;
-    const type = (deviceConfig.type || '').toLowerCase();
+    const Accessory = CLASS_DEF[(deviceConfig.type || '').toLowerCase()];
+    const category = Accessory.getCategory(Categories);
+    const info = this._getAccessoryInformation(deviceConfig);
 
-    const Accessory = CLASS_DEF[type];
+    try {
+      const gangs = getSeparateGangs(deviceConfig, deviceConfig.UUID);
+      if (gangs) return this._addSeparateGangs(device, gangs, category, info);
 
-    let accessory = this.cachedAccessories.get(deviceConfig.UUID),
-      isCached = true;
+      const { accessory, isNew } = this._restoreOrCreateAccessory(
+        deviceConfig,
+        category,
+        info,
+      );
+      this.cachedAccessories.set(
+        deviceConfig.UUID,
+        new Accessory(this, accessory, device, isNew),
+      );
+    } catch (ex) {
+      this.reportSetupFailure(device, ex);
+    }
+  }
 
-    const expectedCategory = Accessory.getCategory(Categories);
+  _addSeparateGangs(device, gangs, category, info) {
+    gangs.forEach((gang) => {
+      const serialNumber = `${info.serialNumber}-${gang.dp}`;
+      const { accessory, isNew } = this._restoreOrCreateAccessory(
+        gang,
+        category,
+        { ...info, serialNumber },
+      );
+      // How _isExpected() recognises the gangs of a misconfigured device.
+      accessory.context.deviceUUID = device.context.UUID;
+      Object.assign(gang, { accessory, isNew });
+    });
+
+    const separateGangs = new SeparateGangsAccessory(this, gangs, device);
+    gangs.forEach((gang) =>
+      this.cachedAccessories.set(gang.UUID, separateGangs),
+    );
+  }
+
+  // `config` holds the accessory's configured name and its UUID.
+  _restoreOrCreateAccessory(config, expectedCategory, info) {
+    let accessory = this.cachedAccessories.get(config.UUID),
+      isNew = false;
 
     // Only treat a cached accessory as a "different type" when we actually
     // have a category to compare against. If getCategory() resolves to
@@ -768,33 +851,26 @@ class TuyaLan {
 
     if (!accessory) {
       accessory = new PlatformAccessory(
-        deviceConfig.name,
-        deviceConfig.UUID,
+        config.name,
+        config.UUID,
         expectedCategory,
       );
-      isCached = false;
+      isNew = true;
     }
 
-    this._updateAccessoryInformation(accessory, deviceConfig);
+    this._updateAccessoryInformation(accessory, info);
 
-    if (accessory && accessory.displayName !== deviceConfig.name) {
+    if (accessory.displayName !== config.name) {
       this.log.info(
         'Configuration name %s differs from cached displayName %s. Updating cached displayName to %s ',
-        deviceConfig.name,
+        config.name,
         accessory.displayName,
-        deviceConfig.name,
+        config.name,
       );
-      accessory.displayName = deviceConfig.name;
+      accessory.displayName = config.name;
     }
 
-    try {
-      this.cachedAccessories.set(
-        deviceConfig.UUID,
-        new Accessory(this, accessory, device, !isCached),
-      );
-    } catch (ex) {
-      this.reportSetupFailure(device, ex);
-    }
+    return { accessory, isNew };
   }
 
   // Accessories throw when a device's settings can't be used. Left uncaught, one
@@ -811,38 +887,46 @@ class TuyaLan {
     this.log.debug(ex.stack);
   }
 
-  // Runs on every start, not only for new accessories: a cached accessory would
-  // otherwise never pick up config changes, and Homebridge resets the cached
-  // firmware revision at startup (which is also what undoes a removed option).
-  _updateAccessoryInformation(accessory, deviceConfig) {
+  _getAccessoryInformation(deviceConfig) {
     const { id, manufacturer, model, serialNumber, firmwareVersion } =
       deviceConfig;
-    const info = accessory
-      .getService(Service.AccessoryInformation)
-      .setCharacteristic(
-        Characteristic.Manufacturer,
-        toInfoText(manufacturer) || 'Unknown',
-      )
-      .setCharacteristic(Characteristic.Model, toInfoText(model, 2) || 'Unknown')
-      .setCharacteristic(
-        Characteristic.SerialNumber,
-        toInfoText(serialNumber, 2) ||
-          toInfoText(id.slice(8), 2) ||
-          'Default-SerialNumber',
-      );
-
-    const firmwareText = toInfoText(firmwareVersion);
-    if (!firmwareText) return;
 
     // HomeKit expects x[.y[.z]], but HAP-NodeJS passes on any string unchecked.
     // A "v" prefix is dropped, as versions are often written that way.
-    const [, firmware] = /^v?(\d+(?:\.\d+){0,2})$/i.exec(firmwareText) || [];
-    if (firmware) info.setCharacteristic(Characteristic.FirmwareRevision, firmware);
-    else
+    const firmwareText = toInfoText(firmwareVersion);
+    const [, firmwareRevision] =
+      /^v?(\d+(?:\.\d+){0,2})$/i.exec(firmwareText) || [];
+    if (firmwareText && !firmwareRevision)
       this.log.warn(
         '%s: ignoring firmwareVersion "%s"; HomeKit needs a version number like 1.2.3.',
         deviceConfig.name,
         firmwareText,
+      );
+
+    return {
+      manufacturer: toInfoText(manufacturer) || 'Unknown',
+      model: toInfoText(model, 2) || 'Unknown',
+      serialNumber:
+        toInfoText(serialNumber, 2) ||
+        toInfoText(id.slice(8), 2) ||
+        'Default-SerialNumber',
+      firmwareRevision,
+    };
+  }
+
+  // Runs on every start, not only for new accessories: a cached accessory would
+  // otherwise never pick up config changes, and Homebridge resets the cached
+  // firmware revision at startup (which is also what undoes a removed option).
+  _updateAccessoryInformation(accessory, info) {
+    const service = accessory
+      .getService(Service.AccessoryInformation)
+      .setCharacteristic(Characteristic.Manufacturer, info.manufacturer)
+      .setCharacteristic(Characteristic.Model, info.model)
+      .setCharacteristic(Characteristic.SerialNumber, info.serialNumber);
+    if (info.firmwareRevision)
+      service.setCharacteristic(
+        Characteristic.FirmwareRevision,
+        info.firmwareRevision,
       );
   }
 

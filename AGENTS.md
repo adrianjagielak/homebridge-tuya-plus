@@ -72,6 +72,11 @@ When adding or changing a device type, follow the existing pattern:
    Homebridge UI.
 7. Add Jest tests using `makeInstance(...)` from `test/support/mocks.js`.
 
+A type with several on/off channels also implements `static getGangKind()` and
+`static getGangs(config)`. They are what makes the `separateAccessories` option
+work (one accessory per channel, see `lib/SeparateGangsAccessory.js`). The kind
+and data point are part of each accessory's UUID, so never change them.
+
 ## Conventions
 
 - **Match the surrounding code.** Mirror the existing file's naming, spacing,
