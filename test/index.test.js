@@ -48,18 +48,14 @@ const TuyaCloudApi = require('../lib/TuyaCloudApi');
 const TuyaCloudMessaging = require('../lib/TuyaCloudMessaging');
 const TuyaDiscovery = require('../lib/TuyaDiscovery');
 const TuyaGateway = require('../lib/TuyaGateway');
+const { HAP } = require('./support/mocks');
 
 const makeHap = () => ({
     Characteristic: class { setProps() { return this; } getDefaultValue() { return 0; } },
     Formats: {FLOAT: 'float', UINT32: 'uint32', UINT16: 'uint16'},
     Perms: {PAIRED_READ: 'pr', PAIRED_WRITE: 'pw', NOTIFY: 'ev'},
     Categories: {OTHER: 1, SWITCH: 8, SPRINKLER: 28},
-    Service: {
-        AccessoryInformation: {UUID: '3E'},
-        CameraRTPStreamManagement: {UUID: '110'},
-        Microphone: {UUID: '112'},
-        Speaker: {UUID: '113'},
-    },
+    Service: HAP.Service,
     uuid: {generate: s => 'uuid:' + s}
 });
 

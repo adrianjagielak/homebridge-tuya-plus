@@ -28,6 +28,7 @@ An alarm on one leak data point takes precedence over other readings.
 A sensor reached over the cloud also reports No Response while the connection to
 Tuya is lost, because its last reading may be out of date. Once the connection is
 back, the plugin reads the current state before it shows the sensor again.
+After a restart of Homebridge, a sensor reports No Response until it has connected.
 
 Custom data-point settings accept cloud codes or numeric LAN IDs. For a LAN
 device, supply its local key and the matching numeric override. No device commands
