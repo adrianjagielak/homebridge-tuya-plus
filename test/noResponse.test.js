@@ -321,6 +321,13 @@ describe('a value the device has not reported', () => {
         expect(speed.warnings).toEqual([]);
     });
 
+    test('an oil diffuser that is off is turned on by the speed it had last', async () => {
+        const homebridge = startDevice({ type: 'OilDiffuser' });
+        [{ 1: true, 2: '2' }, { 2: '1' }, { 1: false }].forEach(changes => homebridge.report(changes));
+        await homebridge.get(Service.HumidifierDehumidifier, 'RotationSpeed').write(2);
+        expect(homebridge.device.update.mock.calls).toEqual([[{ 1: true }]]);
+    });
+
     test('a heater that is as warm as it should be shows no missing state', async () => {
         const homebridge = startDevice({ type: 'SimpleHeater' });
         homebridge.report({ 1: true, 2: 21, 3: 21 });

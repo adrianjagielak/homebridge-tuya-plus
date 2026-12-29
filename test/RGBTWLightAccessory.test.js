@@ -153,7 +153,7 @@ describe('RGBTWLightAccessory._setHueSaturation', () => {
     });
 
     // Zero would turn the light dark.
-    test.each([undefined, 'white'])('keeps the brightness of the last color if its brightness is %s', async brightness => {
+    test.each([undefined, 'white', '', '0000ff00f0ffff'])('keeps the brightness of the last color if its brightness is "%s"', async brightness => {
         const { instance, device } = makeLight({ '2': 'white', '3': brightness, '5': '00000000b464b2' });
         const p = instance.setHue(120);
         jest.advanceTimersByTime(500);

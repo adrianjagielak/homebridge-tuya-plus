@@ -83,6 +83,7 @@ describe('WledDimmerAccessory ignoreBrightness', () => {
         const schedule = jest.spyOn(instance, '_scheduleWledBrightness').mockImplementation(() => {});
 
         changeHandler(device)({ '2': 'white' });
+        changeHandler(device)({ '2': '0000ff00f0ffff' });
         expect(schedule).not.toHaveBeenCalled();
     });
 
