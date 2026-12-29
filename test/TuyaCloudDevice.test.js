@@ -53,10 +53,10 @@ describe('TuyaCloudDevice', () => {
 
         for (const read of [() => dev._connect(), () => dev._refreshState(), () => dev._catchupOnce()]) {
             reports.length = 0;
-            const before = performance.now();
             await read();
+            const end = performance.now();
             expect(reports).toEqual([{dps: {switch_1: false}, takenAt: expect.any(Number)}]);
-            expect(reports[0].takenAt).toBeLessThan(before + 15);
+            expect(reports[0].takenAt).toBeLessThan(end - 15); // the reply took 20 ms
         }
     });
 
