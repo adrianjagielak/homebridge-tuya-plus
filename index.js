@@ -39,6 +39,9 @@ const SmokeSensorAccessory = require('./lib/SmokeSensorAccessory');
 const LeakSensorAccessory = require('./lib/LeakSensorAccessory');
 
 const PLUGIN_NAME = 'homebridge-tuya-plus';
+// Must remain 'TuyaLan', the name homebridge-tuya registers. Homebridge hands a
+// plugin's cached accessories over to its successor by platform name; under any
+// other name it removes them as orphaned when a user switches to this plugin.
 const PLATFORM_NAME = 'TuyaLan';
 // Seed used to derive accessory UUIDs. Must remain 'homebridge-tuya' so that
 // devices already paired with HomeKit keep their existing identity (names,
