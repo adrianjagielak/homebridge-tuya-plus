@@ -111,6 +111,43 @@
           }
         }
       },
+      "debug": {
+        "type": "object",
+        "title": "Troubleshooting",
+        "condition": {
+          "functionBody": "return model.debug !== undefined;"
+        },
+        "properties": {
+          "forceCloudFallback": {
+            "type": "boolean",
+            "title": "Force every device onto the cloud fallback",
+            "condition": {
+              "functionBody": "return model.debug && model.debug.forceCloudFallback !== undefined;"
+            }
+          },
+          "logCloudHttp": {
+            "type": "boolean",
+            "title": "Log Tuya Cloud requests",
+            "condition": {
+              "functionBody": "return model.debug && model.debug.logCloudHttp !== undefined;"
+            }
+          },
+          "logDebugAsInfo": {
+            "type": "boolean",
+            "title": "Show debug messages in the normal log",
+            "condition": {
+              "functionBody": "return model.debug && model.debug.logDebugAsInfo !== undefined;"
+            }
+          },
+          "logStateChanges": {
+            "type": "boolean",
+            "title": "Log every state change",
+            "condition": {
+              "functionBody": "return model.debug && model.debug.logStateChanges !== undefined;"
+            }
+          }
+        }
+      },
       "devices": {
         "type": "array",
         "orderable": false,
@@ -282,6 +319,13 @@
                 "functionBody": "return model.devices && model.devices[arrayIndices].type !== 'null';"
               }
             },
+            "fake": {
+              "title": "Simulated device",
+              "type": "boolean",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && model.devices[arrayIndices].fake !== undefined;"
+              }
+            },
             "gatewayId": {
               "title": "Gateway ID (sub-devices only)",
               "type": "string",
@@ -449,12 +493,26 @@
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['TWLight', 'RGBTWLight', 'WledDimmer', 'SimpleDimmer','RGBTWOutlet', 'FanLight'].includes(model.devices[arrayIndices].type);"
               }
             },
+            "dp": {
+              "title": "Brightness data point (dp spelling)",
+              "type": ["integer", "string"],
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['SimpleDimmer', 'WledDimmer'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].dp !== undefined;"
+              }
+            },
             "syncBrightnessToWled": {
               "type": "string",
               "title": "Sync brightness to WLED (IP[:port])",
               "placeholder": "192.168.1.100",
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['WledDimmer'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "syncBrightnessToWLED": {
+              "title": "Sync brightness to WLED (syncBrightnessToWLED spelling)",
+              "type": ["integer", "string"],
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['WledDimmer'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].syncBrightnessToWLED !== undefined;"
               }
             },
             "ignoreBrightness": {
@@ -842,6 +900,55 @@
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type);"
               }
             },
+            "dpsActive": {
+              "title": "Power data point (dpsActive spelling)",
+              "type": ["integer", "string"],
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].dpsActive !== undefined;"
+              }
+            },
+            "dpsHumidity": {
+              "title": "Target humidity data point (dpsHumidity spelling)",
+              "type": ["integer", "string"],
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].dpsHumidity !== undefined;"
+              }
+            },
+            "dpsCurrentHumidity": {
+              "title": "Current humidity data point (dpsCurrentHumidity spelling)",
+              "type": ["integer", "string"],
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].dpsCurrentHumidity !== undefined;"
+              }
+            },
+            "dpsCurrentTemperature": {
+              "title": "Current temperature data point (dpsCurrentTemperature spelling)",
+              "type": ["integer", "string"],
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].dpsCurrentTemperature !== undefined;"
+              }
+            },
+            "dpsFanSpeed": {
+              "title": "Fan speed data point (dpsFanSpeed spelling)",
+              "type": ["integer", "string"],
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].dpsFanSpeed !== undefined;"
+              }
+            },
+            "dpsChildLock": {
+              "title": "Child lock data point (dpsChildLock spelling)",
+              "type": ["integer", "string"],
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].dpsChildLock !== undefined;"
+              }
+            },
+            "dpsTankState": {
+              "title": "Water tank data point (dpsTankState spelling)",
+              "type": ["integer", "string"],
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Dehumidifier'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].dpsTankState !== undefined;"
+              }
+            },
             "noSwing": {
               "type": "boolean",
               "condition": {
@@ -969,6 +1076,20 @@
               "placeholder": "9",
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['OilDiffuser'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "cmdInterval": {
+              "title": "Interval mist value",
+              "type": "string",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['OilDiffuser'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].cmdInterval !== undefined;"
+              }
+            },
+            "cmdContinuous": {
+              "title": "Continuous mist value",
+              "type": "string",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['OilDiffuser'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].cmdContinuous !== undefined;"
               }
             },
             "dpFanDirection": {
@@ -1292,6 +1413,13 @@
               "placeholder": "2",
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['GarageDoor'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "dpOpenClose": {
+              "title": "Status data point (dpOpenClose spelling)",
+              "type": ["integer", "string"],
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['GarageDoor'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].dpOpenClose !== undefined;"
               }
             },
             "statusOpen": {

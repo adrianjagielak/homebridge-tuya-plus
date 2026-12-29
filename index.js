@@ -530,9 +530,10 @@ class TuyaLan {
 
   // The undocumented top-level `debug` block holds switches that only matter
   // when developing or testing the plugin (e.g. forcing the Tuya Cloud path).
-  // It is intentionally absent from config.schema.json so it never surfaces in
-  // the Homebridge UI. Always returns an object so callers can read a flag
-  // without first guarding for the block's presence.
+  // config.schema.json lists each switch, since the Homebridge UI deletes what it
+  // doesn't know when it saves, but shows it only when the config already has it.
+  // Always returns an object so callers can read a flag without first guarding
+  // for the block's presence.
   _debugConfig() {
     return this.config.debug && typeof this.config.debug === 'object'
       ? this.config.debug
