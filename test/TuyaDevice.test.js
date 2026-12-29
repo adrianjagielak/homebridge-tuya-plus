@@ -25,7 +25,6 @@ function fakeBackend(extra = {}) {
     b.connected = false;
     Object.defineProperty(b, 'acceptsCommands', {get: () => b.connected});
     b.state = {};
-    b.isStale = () => false;
     b.update = jest.fn().mockReturnValue(true);
     b.codeByDpId = {};
     b.dpIdByCode = {};
