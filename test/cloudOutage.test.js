@@ -409,6 +409,19 @@ describe('catching up after a gap in the stream', () => {
         expect(device.state.switch).toBe(true);
     });
 
+    test('an online lookup from before the outage does not count after it', async () => {
+        const {device, api, messaging} = await makeDevice();
+        let finishLookup;
+        api.getDeviceInfo.mockReturnValueOnce(new Promise(resolve => { finishLookup = resolve; }));
+        messaging.emit('online');
+        messaging.lose();
+        messaging.restore();
+        await settle();
+        finishLookup({online: false});
+        await settle();
+        expect(device.connected).toBe(true);
+    });
+
     test('a report during the online lookup outweighs its answer', async () => {
         const {device, api, messaging} = await makeDevice();
         let finishLookup;
@@ -642,6 +655,40 @@ describe.each([
         await jest.advanceTimersByTimeAsync(3600000);
         await expect(read()).resolves.toBe(1);
         await expect(readBattery()).rejects.toMatchObject({hapStatus: -70402});
+    });
+
+    test('an alarm is pushed to HomeKit when it is confirmed, not only when it is new', async () => {
+        const {api, messaging, main} = await setUp(report(safe));
+        messaging.lose();
+        let finishRead;
+        api.getStatus.mockReturnValueOnce(new Promise(resolve => { finishRead = resolve; }));
+        messaging.restore();
+        await settle();
+        messaging.emit('online'); // another gap during the read, so that it proves nothing
+        api.getStatus.mockResolvedValue(report(alarm));
+        finishRead(report(alarm));
+        await settle();
+        expect(main.updateValue).not.toHaveBeenCalledWith(1);
+        await jest.advanceTimersByTimeAsync(FIRST_RETRY);
+        expect(main.updateValue).toHaveBeenLastCalledWith(1);
+    });
+
+    test('an alarm that was confirmed while Tuya listed the sensor as offline is pushed once it is back', async () => {
+        const {api, messaging, main} = await setUp(report(safe));
+        messaging.lose();
+        let finishRead;
+        api.getStatus.mockReturnValueOnce(new Promise(resolve => { finishRead = resolve; }));
+        messaging.restore();
+        await settle();
+        messaging.emit('online');
+        api.getStatus.mockResolvedValue(report(alarm));
+        api.getDeviceInfo.mockResolvedValue({online: false});
+        finishRead(report(alarm));
+        await jest.advanceTimersByTimeAsync(FIRST_RETRY);
+        expect(main.updateValue).not.toHaveBeenCalledWith(1);
+        api.getDeviceInfo.mockResolvedValue({online: true});
+        await jest.advanceTimersByTimeAsync(FIRST_RETRY * 2);
+        expect(main.updateValue).toHaveBeenLastCalledWith(1);
     });
 
     test('a reading that Tuya only sends as a report is unknown after an outage until the next one', async () => {
