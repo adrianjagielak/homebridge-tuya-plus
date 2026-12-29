@@ -65,6 +65,20 @@ const CLOUD_CREDENTIALS = [
   'countryCode',
 ];
 
+// Services that only show readings, by their name in HAP. Doorbells are left out:
+// updating their button event, even with the same value, would ring them.
+const SENSOR_SERVICES = [
+  'AirQualitySensor',
+  'Battery',
+  'ContactSensor',
+  'HumiditySensor',
+  'LeakSensor',
+  'LightSensor',
+  'OccupancySensor',
+  'SmokeSensor',
+  'TemperatureSensor',
+];
+
 const CLASS_DEF = {
   occupancysensor: OccupancySensorAccessory,
   outlet: OutletAccessory,
@@ -198,6 +212,10 @@ class TuyaLan {
     }
 
     this.cachedAccessories = new Map();
+    // Sensor readings that show "No Response" until their device connects, by
+    // accessory, and the devices whose setup failed, so they never will.
+    this._unreachableReadings = new WeakMap();
+    this._failedDevices = new WeakSet();
     // One TuyaDevice per configured device, keyed by Tuya id, so discovery can
     // hand each its LAN target once it's found on the network.
     this.tuyaDevices = new Map();
@@ -717,12 +735,15 @@ class TuyaLan {
   }
 
   registerPlatformAccessories(platformAccessories) {
+    const accessories = Array.isArray(platformAccessories)
+      ? platformAccessories
+      : [platformAccessories];
+    // A new sensor starts with HAP's default value, such as "no smoke".
+    accessories.forEach((accessory) => this._markSensorsUnreachable(accessory));
     this.api.registerPlatformAccessories(
       PLUGIN_NAME,
       PLATFORM_NAME,
-      Array.isArray(platformAccessories)
-        ? platformAccessories
-        : [platformAccessories],
+      accessories,
     );
   }
 
@@ -730,6 +751,7 @@ class TuyaLan {
     if (this._isExpected(accessory)) {
       this.cachedAccessories.set(accessory.UUID, accessory);
       this._repairEnergyPermissions(accessory);
+      this._markSensorsUnreachable(accessory);
       // HAP's camera controller owns these. No device state report updates them,
       // so nothing would clear a fault again.
       const cameraServiceUUIDs = [
@@ -778,6 +800,50 @@ class TuyaLan {
     }
   }
 
+  // Sensors have nothing to control, so the loop in configureAccessory() skips
+  // them. Their old readings must not pass for current ones either: "no smoke"
+  // from before a restart says nothing while the detector can't be reached.
+  _markSensorsUnreachable(accessory) {
+    const sensorUUIDs = SENSOR_SERVICES.map((name) => Service[name].UUID);
+    const readings = accessory.services
+      .filter((service) => sensorUUIDs.includes(service.UUID))
+      .flatMap((service) => service.characteristics)
+      .filter(
+        ({ props }) =>
+          Array.isArray(props?.perms) && props.perms.includes(Perms.NOTIFY),
+      );
+    if (!readings.length) return;
+
+    // The value itself stays, so that a different one still counts as a change.
+    readings.forEach((reading) => reading.updateValue(new Error('Unreachable')));
+    this._unreachableReadings.set(accessory, readings);
+    this.log.debug(
+      'Marked the sensor readings of %s unreachable',
+      accessory.displayName,
+    );
+  }
+
+  // Once a device is set up, its accessory answers reads itself, and the marks no
+  // longer matter. Take them off all the same, for the readings it doesn't handle:
+  // no report would ever clear those, such as the battery of a sensor that no
+  // longer reports one, or a service whose option was removed from the config.
+  _clearMarksOnceConnected(device, accessory) {
+    if (!this._unreachableReadings.has(accessory)) return;
+    const clearMarks = () => {
+      if (!device.connected || this._failedDevices.has(device)) return;
+      device.removeListener('change', clearMarks);
+      device.removeListener('readable', clearMarks);
+      this._unreachableReadings
+        .get(accessory)
+        .forEach((reading) => reading.updateValue(reading.value));
+      this._unreachableReadings.delete(accessory);
+    };
+    // The accessory has added its own listener already, so the first change has set
+    // it up by now. 'readable' can come before that, when nothing answers reads yet.
+    device.once('change', () => device.on('readable', clearMarks));
+    device.on('change', clearMarks);
+  }
+
   // On Homebridge 2, versions up to 4.16.0 declared the energy characteristics
   // with the removed Perms.READ, and the accessory cache kept the resulting null.
   // Homebridge 2.5+ hides an accessory with such a permission from HomeKit, so
@@ -814,6 +880,7 @@ class TuyaLan {
         deviceConfig.UUID,
         new Accessory(this, accessory, device, isNew),
       );
+      this._clearMarksOnceConnected(device, accessory);
     } catch (ex) {
       this.reportSetupFailure(device, ex);
     }
@@ -833,9 +900,10 @@ class TuyaLan {
     });
 
     const separateGangs = new SeparateGangsAccessory(this, gangs, device);
-    gangs.forEach((gang) =>
-      this.cachedAccessories.set(gang.UUID, separateGangs),
-    );
+    gangs.forEach((gang) => {
+      this.cachedAccessories.set(gang.UUID, separateGangs);
+      this._clearMarksOnceConnected(device, gang.accessory);
+    });
   }
 
   // `config` holds the accessory's configured name and its UUID.
@@ -891,6 +959,7 @@ class TuyaLan {
   // Accessories throw when a device's settings can't be used. Left uncaught, one
   // such device would stop Homebridge, and every other accessory with it.
   reportSetupFailure(device, ex) {
+    this._failedDevices.add(device);
     // The accessory is only half built, so it must not act on state reports.
     device.removeAllListeners('change');
     this.log.error(
