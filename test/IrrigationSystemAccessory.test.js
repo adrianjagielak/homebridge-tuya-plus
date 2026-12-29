@@ -357,10 +357,10 @@ describe('IrrigationSystemAccessory — write batching (one Tuya command)', () =
         expect(device.update).toHaveBeenCalledWith({ '1': true, '2': true });
     });
 
-    test('writes are dropped when the device is offline', () => {
+    test('writes are dropped when the device goes offline before they are sent', () => {
         const { accessory, device } = makeHarness({ '1': false }, { defaultDuration: 0 });
-        device.connected = false;
         valve(accessory, 1).getCharacteristic(Characteristic.Active).triggerSet(1);
+        device.connected = false;
         jest.advanceTimersByTime(500);
         expect(device.update).not.toHaveBeenCalled();
     });

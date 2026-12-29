@@ -137,12 +137,11 @@ describe('HomeKit group writes', () => {
         expect(device.update).not.toHaveBeenCalled();
     });
 
-    test('sends the same-state request through the callback API too', () => {
+    test('sends the same-state request through the callback API too', async () => {
         const {instance, device} = makeInstance(SimpleLightAccessory, {'1': true}, {lanGroup: GROUP});
-        const done = jest.fn();
-        instance.setMultiState({'1': true}, done);
+        const error = await new Promise(resolve => instance.setMultiState({'1': true}, resolve));
         expect(device.update).toHaveBeenCalledWith({'1': true});
-        expect(done).toHaveBeenCalledWith(null);
+        expect(error).toBeNull();
     });
 });
 

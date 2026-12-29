@@ -6,89 +6,15 @@
 const EventEmitter = require('events');
 const SeparateGangsAccessory = require('../lib/SeparateGangsAccessory');
 const SwitchAccessory = require('../lib/SwitchAccessory');
-const { HAP, makeMockPlatform } = require('./support/mocks');
+const { hap, PlatformAccessory } = require('./support/fakeHap');
+const { makeMockPlatform } = require('./support/mocks');
 
-const INFO = { Manufacturer: { UUID: '20' }, Model: { UUID: '21' }, SerialNumber: { UUID: '30' }, FirmwareRevision: { UUID: '52' } };
-// A class, because EnergyCharacteristics extends it.
-const Characteristic = Object.assign(class {}, HAP.Characteristic, INFO, { ProgrammableSwitchEvent: { UUID: '73', SINGLE_PRESS: 0 } });
-const hap = { ...HAP, Characteristic, uuid: { generate: s => 'uuid:' + s } };
-const { Service, Categories, Perms } = hap;
+const { Service, Characteristic, Categories } = hap;
 
-// What HAP-NodeJS puts on these services, besides the name. Everything here is read
-// only, except for what `CONTROLLABLE` lists.
-const READINGS = new Map([
-    [Service.AirQualitySensor, ['AirQuality', 'PM2_5Density']],
-    [Service.Battery, ['StatusLowBattery', 'BatteryLevel', 'ChargingState']],
-    [Service.ContactSensor, ['ContactSensorState']],
-    [Service.HumiditySensor, ['CurrentRelativeHumidity']],
-    [Service.LeakSensor, ['LeakDetected']],
-    [Service.LightSensor, ['CurrentAmbientLightLevel']],
-    [Service.OccupancySensor, ['OccupancyDetected']],
-    [Service.SmokeSensor, ['SmokeDetected']],
-    [Service.TemperatureSensor, ['CurrentTemperature']],
-    [Service.Doorbell, ['ProgrammableSwitchEvent']],
-]);
-const CONTROLLABLE = ['Active', 'On', 'LockTargetState'].map(name => Characteristic[name]);
-
-// Fails reads, answers them and reports changes the way HAP-NodeJS does.
-class FakeCharacteristic {
-    constructor(type, isReading) {
-        const perms = [Perms.PAIRED_READ, ...(type === Characteristic.Name ? [] : [Perms.NOTIFY])];
-        if (!isReading && CONTROLLABLE.includes(type)) perms.push(Perms.PAIRED_WRITE);
-        Object.assign(this, { UUID: type.UUID, props: { perms }, value: 0, changes: [], updates: 0 });
-    }
-    updateValue(value) {
-        this.updates++;
-        this.error = value instanceof Error ? value : null;
-        if (this.error) return this;
-        if (value !== this.value) this.changes.push([this.value, value]);
-        this.value = value;
-        return this;
-    }
-    setValue(value) { return this.updateValue(value); }
-    setProps(props) { Object.assign(this.props, props); return this; }
-    onGet(handler) { this.handler = handler; return this; }
-    onSet() { return this; }
-    on() { return this; }
-    async read() {
-        if (this.handler) return this.handler();
-        if (this.error) throw this.error;
-        return this.value;
-    }
-}
-
-class FakeService {
-    constructor(type, displayName, subtype) {
-        Object.assign(this, { UUID: type.UUID, type, displayName, subtype, characteristics: [] });
-        this.getCharacteristic(Characteristic.Name).value = displayName;
-        (READINGS.get(type) || []).forEach(name => this.getCharacteristic(Characteristic[name]));
-    }
-    getCharacteristic(type) {
-        let characteristic = this.characteristics.find(c => c.type === type);
-        if (!characteristic) {
-            characteristic = Object.assign(new FakeCharacteristic(type, READINGS.has(this.type)), { type });
-            this.characteristics.push(characteristic);
-        }
-        return characteristic;
-    }
-    setCharacteristic(type, value) { this.getCharacteristic(type).value = value; return this; }
-    setPrimaryService() {}
-}
-
-class PlatformAccessory extends EventEmitter {
-    constructor(displayName, UUID, category) {
-        super();
-        Object.assign(this, { displayName, UUID, category, context: {} });
-        this.services = [new FakeService(Service.AccessoryInformation, displayName)];
-    }
-    getService(type) { return this.services.find(service => service.UUID === type.UUID); }
-    getServiceById(type, subtype) { return this.services.find(service => service.UUID === type.UUID && service.subtype === subtype); }
-    addService(type, name, subtype) {
-        this.services.push(new FakeService(type, name, subtype));
-        return this.services.at(-1);
-    }
-    removeService(service) { this.services.splice(this.services.indexOf(service), 1); }
-}
+const SENSOR_SERVICES = [
+    Service.AirQualitySensor, Service.Battery, Service.ContactSensor, Service.HumiditySensor, Service.LeakSensor,
+    Service.LightSensor, Service.OccupancySensor, Service.SmokeSensor, Service.TemperatureSensor,
+];
 
 let TuyaLan;
 require('../index')({
@@ -138,11 +64,9 @@ function restart(config, services, UUID = 'uuid:homebridge-tuya:' + ID) {
 const NO_RESPONSE = { rejects: true };
 async function readAll(accessory) {
     const readings = {};
-    for (const service of accessory.services.filter(({ type }) => READINGS.has(type)))
-        for (const characteristic of service.characteristics.filter(({ type }) => type !== Characteristic.Name)) {
-            const name = Object.keys(Characteristic).find(key => Characteristic[key] === characteristic.type);
-            readings[name] = await characteristic.read().catch(() => NO_RESPONSE);
-        }
+    for (const service of accessory.services.filter(({ type }) => SENSOR_SERVICES.includes(type)))
+        for (const characteristic of service.characteristics.filter(({ type }) => type !== Characteristic.Name))
+            readings[characteristic.displayName] = await characteristic.read().catch(() => NO_RESPONSE);
     return readings;
 }
 
@@ -176,7 +100,7 @@ describe.each(SENSORS)('%s after a restart', (type, config, state, services) => 
         const { accessory, report } = restart({ type, ...config }, services);
         report(state);
         await expect(readAll(accessory)).resolves.toEqual(cached);
-        accessory.services.filter(({ type }) => READINGS.has(type)).flatMap(({ characteristics }) => characteristics)
+        accessory.services.filter(({ type }) => SENSOR_SERVICES.includes(type)).flatMap(({ characteristics }) => characteristics)
             .filter(({ type }) => type !== Characteristic.Name).forEach(({ changes }) => expect(changes).toEqual([]));
     });
 

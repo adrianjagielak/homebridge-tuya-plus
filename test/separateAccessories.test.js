@@ -2,64 +2,10 @@
 
 const EventEmitter = require('events');
 const TuyaDevice = require('../lib/TuyaDevice');
-const { HAP, makeMockPlatform } = require('./support/mocks');
+const { hap, PlatformAccessory } = require('./support/fakeHap');
+const { makeMockPlatform } = require('./support/mocks');
 
-const INFO = {
-    Manufacturer: { UUID: '20' },
-    Model: { UUID: '21' },
-    SerialNumber: { UUID: '30' },
-    FirmwareRevision: { UUID: '52' },
-};
-// A class, because EnergyCharacteristics extends it.
-const Characteristic = Object.assign(class {}, HAP.Characteristic, INFO);
-const hap = { ...HAP, Characteristic, uuid: { generate: s => 'uuid:' + s } };
-const { Service, Categories, Perms } = hap;
-
-function makeCharacteristic(type) {
-    return {
-        UUID: type.UUID,
-        value: null,
-        props: { perms: type === Characteristic.On ? [Perms.NOTIFY, Perms.PAIRED_READ, Perms.PAIRED_WRITE] : [] },
-        updateValue(value) { this.value = value; return this; },
-        setValue(value) { this.value = value; return this; },
-        onGet(handler) { this.get = handler; return this; },
-        onSet(handler) { this.set = handler; return this; },
-    };
-}
-
-class MockService {
-    constructor(type, displayName, subtype) {
-        Object.assign(this, { UUID: type.UUID, displayName, subtype, characteristics: [] });
-        if (type === Service.AccessoryInformation) return;
-        this.getCharacteristic(Characteristic.On);
-        this.getCharacteristic(Characteristic.Name).value = displayName;
-    }
-    getCharacteristic(type) {
-        let characteristic = this.characteristics.find(({ UUID }) => UUID === type.UUID);
-        if (!characteristic) this.characteristics.push(characteristic = makeCharacteristic(type));
-        return characteristic;
-    }
-    setCharacteristic(type, value) {
-        this.getCharacteristic(type).value = value;
-        return this;
-    }
-}
-
-class PlatformAccessory extends EventEmitter {
-    constructor(displayName, UUID, category) {
-        super();
-        Object.assign(this, { displayName, UUID, category, context: {} });
-        this.services = [new MockService(Service.AccessoryInformation)];
-    }
-    getService(type) { return this.services.find(({ UUID }) => UUID === type.UUID); }
-    getServiceById(type, id) { return this.services.find(({ UUID, subtype }) => UUID === type.UUID && subtype === id); }
-    addService(type, name, subtype) {
-        this.services.push(new MockService(type, name, subtype));
-        return this.services.at(-1);
-    }
-    removeService(service) { this.services.splice(this.services.indexOf(service), 1); }
-    info(name) { return this.getService(Service.AccessoryInformation).getCharacteristic(INFO[name]).value; }
-}
+const { Service, Characteristic, Categories, HapStatusError } = hap;
 
 let TuyaLan;
 require('../index')({
@@ -119,6 +65,9 @@ const describeAccessory = accessory => [
     ...channelsOf(accessory).map(({ UUID, displayName, subtype }) => [UUID, displayName, subtype]),
 ];
 const powerOf = accessory => channelsOf(accessory)[0].getCharacteristic(Characteristic.On);
+const infoOf = (accessory, name) => accessory.getService(Service.AccessoryInformation).getCharacteristic(Characteristic[name]).value;
+const readPower = accessories => Promise.all(accessories.map(accessory => powerOf(accessory).read().catch(error => error)));
+const noResponse = expect.any(HapStatusError);
 
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
@@ -175,9 +124,9 @@ describe('with separateAccessories', () => {
         const { device, accessories } = start([makeConfig({ separateAccessories: true })]);
         const [first, second] = accessories.map(powerOf);
 
-        const writes = [first.set(false)];
+        const writes = [first.write(false)];
         jest.advanceTimersByTime(400);
-        writes.push(second.set(true));
+        writes.push(second.write(true));
         jest.advanceTimersByTime(499);
         expect(device.update).not.toHaveBeenCalled();
         jest.advanceTimersByTime(1);
@@ -185,11 +134,21 @@ describe('with separateAccessories', () => {
         expect(device.update.mock.calls).toEqual([[{ 1: false }], [{ 2: true }]]);
     });
 
-    test('each gang follows its own data point', () => {
+    test('a change that the device goes offline for before it was sent fails for every gang', async () => {
+        const { device, accessories } = start([makeConfig({ separateAccessories: true })]);
+        const writes = [[powerOf(accessories[0]), false], [powerOf(accessories[1]), true]].map(([power, value]) => power.write(value).catch(error => error));
+        device.connected = false;
+        jest.advanceTimersByTime(500);
+        await expect(Promise.all(writes)).resolves.toEqual([noResponse, noResponse]);
+        expect(device.update).not.toHaveBeenCalled();
+        expect(accessories.map(powerOf).map(({ value }) => value)).toEqual([true, false]);
+    });
+
+    test('each gang follows its own data point', async () => {
         const { device, accessories } = start([makeConfig({ separateAccessories: true })]);
         const [first, second] = accessories.map(powerOf);
         expect([first.value, second.value]).toEqual([true, false]);
-        expect([first.get(), second.get()]).toEqual([true, false]);
+        await expect(readPower(accessories)).resolves.toEqual([true, false]);
 
         device.emit('change', { 2: true }, { 1: true, 2: true });
         expect([first.value, second.value]).toEqual([true, true]);
@@ -197,22 +156,11 @@ describe('with separateAccessories', () => {
         expect([first.value, second.value]).toEqual([false, true]);
     });
 
-    test('every gang shows No Response while the device is unreachable', () => {
+    test('every gang shows No Response while the device is unreachable', async () => {
         const { device, accessories } = start([makeConfig({ separateAccessories: true })]);
         device.connected = false;
-        accessories.map(powerOf).forEach(power => {
-            expect(() => power.get()).toThrow(HAP.HapStatusError);
-            expect(() => power.set(true)).toThrow(HAP.HapStatusError);
-        });
-    });
-
-    test('restored gangs show No Response until the device reports its state', () => {
-        const config = makeConfig({ separateAccessories: true });
-        const { accessories } = start([config]);
-        const { log } = makeMockPlatform();
-        const platform = new TuyaLan(log, { devices: [config] }, { hap, on: jest.fn() });
-        accessories.forEach(accessory => platform.configureAccessory(accessory));
-        accessories.map(powerOf).forEach(({ value }) => expect(value).toEqual(new Error('Unreachable')));
+        await expect(readPower(accessories)).resolves.toEqual([noResponse, noResponse]);
+        for (const power of accessories.map(powerOf)) await expect(power.write(true)).rejects.toEqual(noResponse);
     });
 
     test('identify names the gang', () => {
@@ -226,13 +174,13 @@ describe('with separateAccessories', () => {
     test('every gang has the device information and its own serial number', () => {
         const info = { manufacturer: 'Acme', model: 'W2', serialNumber: 'SN-1', firmwareVersion: '1.2.3' };
         const { accessories } = start([makeConfig({ separateAccessories: true, ...info })]);
-        expect(accessories.map(a => a.info('SerialNumber'))).toEqual(['SN-1-1', 'SN-1-2']);
+        expect(accessories.map(a => infoOf(a, 'SerialNumber'))).toEqual(['SN-1-1', 'SN-1-2']);
         accessories.forEach(a => {
-            expect([a.info('Manufacturer'), a.info('Model'), a.info('FirmwareRevision')]).toEqual(['Acme', 'W2', '1.2.3']);
+            expect([infoOf(a, 'Manufacturer'), infoOf(a, 'Model'), infoOf(a, 'FirmwareRevision')]).toEqual(['Acme', 'W2', '1.2.3']);
         });
 
         const changed = start([makeConfig({ separateAccessories: true })], accessories);
-        expect(changed.accessories.map(a => a.info('SerialNumber'))).toEqual([ID.slice(8) + '-1', ID.slice(8) + '-2']);
+        expect(changed.accessories.map(a => infoOf(a, 'SerialNumber'))).toEqual([ID.slice(8) + '-1', ID.slice(8) + '-2']);
     });
 
     test('an unusable firmware version is reported once, not once per gang', () => {
@@ -256,10 +204,10 @@ describe('with separateAccessories', () => {
         platform.addAccessory(device);
         device.cloud.emit('change');
         const [first, second] = accessories.map(powerOf);
-        expect([first.get(), second.get()]).toEqual([true, false]);
+        await expect(readPower(accessories)).resolves.toEqual([true, false]);
         expect(device.cloud._connect).toHaveBeenCalledTimes(1);
 
-        const writes = [first.set(false), second.set(true)];
+        const writes = [first.write(false), second.write(true)];
         jest.advanceTimersByTime(500);
         await Promise.all(writes);
         expect(device.cloud.update.mock.calls).toEqual([[{ 1: false }], [{ 2: true }]]);
@@ -331,17 +279,17 @@ describe('changing the settings', () => {
         ['a gang without a data point', { outlets: [OUTLETS[0], { name: 'Yard' }] }, 'The outlet definition #2 is missing or is malformed'],
         ['a missing list', { outlets: undefined }, 'The outlets definition is missing or is malformed'],
         ['an empty list', { outlets: [] }, 'No gangs are configured'],
-    ])('%s is reported, and keeps the accessories and the other devices', (_, mistake, reason) => {
+    ])('%s is reported, and keeps the accessories and the other devices', async (_, mistake, reason) => {
         const config = makeConfig({ type: 'CustomMultiOutlet', outlets: OUTLETS, separateAccessories: true });
         const other = makeConfig({ id: 'bf999999999999999999', name: 'Other', separateAccessories: true });
         const { accessories } = start([config, other]);
-        const cached = [...accessories];
+        const cached = accessories.map(accessory => accessory.restore());
 
-        const broken = start([{ ...config, ...mistake }, other], accessories);
+        const broken = start([{ ...config, ...mistake }, other], [...cached]);
         expect(broken.accessories).toEqual(cached);
         expect(broken.log.error).toHaveBeenCalledTimes(1);
         expect(broken.log.error).toHaveBeenCalledWith(expect.stringContaining('could not be set up'), 'Wall', ID, expect.stringContaining(reason));
-        expect(cached.map(powerOf).map(({ value }) => value)).toEqual([new Error('Unreachable'), new Error('Unreachable'), true, false]);
+        await expect(readPower(cached)).resolves.toEqual([noResponse, noResponse, true, false]);
     });
 
     test('an unknown type keeps the accessories', () => {
@@ -376,6 +324,6 @@ describe('coming from homebridge-tuya-community', () => {
         expect(api.unregisterPlatformAccessories).not.toHaveBeenCalled();
         expect(accessories.map(({ displayName }) => displayName)).toEqual(gangs.map(([name]) => name));
         expect(services.map(({ displayName }) => displayName)).toEqual(gangs.map(([name]) => name));
-        expect(accessories.map(powerOf).every(({ set }) => typeof set === 'function')).toBe(true);
+        expect(accessories.map(powerOf).every(({ setHandler }) => typeof setHandler === 'function')).toBe(true);
     });
 });
