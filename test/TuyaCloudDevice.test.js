@@ -184,6 +184,14 @@ describe('TuyaCloudDevice', () => {
             expect(api.sendProperties).toHaveBeenCalledWith('dev1', [{code: 'wfh_close', value: true}]);
         });
 
+        test('falls back as well when the message no longer tells why, as private values in it are hidden', async () => {
+            const {api, dev} = await gate();
+            api.sendCommands.mockRejectedValue(Object.assign(new Error('Tuya Cloud returned non-JSON (HTTP 400): [hidden, 41 bytes]'), {isInstructionMismatch: true}));
+
+            await expect(dev.update({'102': true})).resolves.toBe(true);
+            expect(api.sendProperties).toHaveBeenCalledWith('dev1', [{code: 'wfh_close', value: true}]);
+        });
+
         test('once the property endpoint works it is used directly (no repeat doomed command)', async () => {
             const {api, dev} = await gate();
             api.sendCommands.mockRejectedValue(new Error('command or value not support (code 2008)'));

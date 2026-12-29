@@ -215,7 +215,7 @@ A Tuya device exposes each of its functions as a numbered **data point** (DP): D
 
 There are two ways to find your device's data points:
 
-- **In the Homebridge log.** Turn on Homebridge debug mode and restart. When a device connects, the plugin logs its full state, for example `Desk Lamp: initial state (lan) → {"20":true,"21":"white","22":1000,"23":500}`. Operate the device from the Tuya app and watch which DP changes.
+- **In the Homebridge log.** Turn on Homebridge debug mode and restart. When a device connects, the plugin logs its full state, for example `Desk Lamp: initial state (lan) → {"20":true,"21":"white","22":1000,"23":500}`. Operate the device from the Tuya app and watch which DP changes. Text that could be private, such as a picture link or a door code, is logged as `[hidden, 88 characters]`.
 - **On the Tuya IoT Platform.** In the cloud project you used to get the local key, open **API Explorer** and run **Query Things Data Model** (under IoT Core → Device Control) for the device. It lists every DP with its ID, code, type and allowed values.
 
 Then override the defaults in the device's entry. Many bulbs, for example, use DPs 20 to 23 and a 0–1000 scale:
@@ -310,7 +310,7 @@ Devices that are only reachable over the cloud also show No Response while the c
 
 **`Discovered a device that has not been configured yet`.** A Tuya device on your network isn't in your config. This is harmless; add the device if you want it in HomeKit. With the cloud fallback set up, the message includes the device's name.
 
-**Reporting a bug.** Turn on Homebridge debug mode, reproduce the problem, and [open a bug report](https://github.com/adrianjagielak/homebridge-tuya-plus/issues/new?template=bug_report.md) with the plugin's log lines and the device's config entry. Remove any `key`, `accessKey` and `password` values first.
+**Reporting a bug.** Turn on Homebridge debug mode, reproduce the problem, and [open a bug report](https://github.com/adrianjagielak/homebridge-tuya-plus/issues/new?template=bug_report.md) with the plugin's log lines and the device's config entry. The plugin hides keys, account details, addresses and other private values in its log, but not in your config: remove any `key`, `accessKey` and `password` values there first.
 
 ## Updates and test builds
 
