@@ -521,6 +521,10 @@ describe('catching up after a gap in the stream', () => {
             messaging.report(battery);
             expect(device.canRead('battery_percentage')).toBe(true);
             expect(device.canRead('switch')).toBe(false);
+            api.getDeviceInfo.mockImplementationOnce(async () => {
+                messaging.report(battery); // another one during the lookup
+                return {online: true};
+            });
             await jest.advanceTimersByTimeAsync(FIRST_RETRY);
             expect(device.connected).toBe(true);
             expect(device.state.switch).toBe(value);
