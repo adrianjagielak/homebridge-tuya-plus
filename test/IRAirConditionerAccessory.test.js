@@ -1,8 +1,11 @@
 'use strict';
 
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const IRAirConditionerAccessory = require('../lib/IRAirConditionerAccessory');
 const IrCodeTable = require('../lib/IrCodeTable');
-const { makeInstance, HAP } = require('./support/mocks');
+const { makeInstance, mockServicesByType, HAP } = require('./support/mocks');
 
 // A fake code is its state's name in base64, so a test can read back what was sent.
 const code = name => Buffer.from(name).toString('base64');
@@ -82,7 +85,8 @@ describe('IrCodeTable', () => {
         [{off: code('off'), cool: {low: {'24': 'not a code!'}}}, 'cool > low > 24 isn\'t a learned code'],
         [{off: code('off'), cool: {low: {high: {'24': code('x')}}}}, 'cool > low in the IR code table must hold temperatures'],
         [{off: code('off'), cool: {}}, 'cool in the IR code table must be a code or an object of codes'],
-        [{off: code('off'), cool: {'24': {low: code('x')}}}, 'cool > 24 in the IR code table must be a code']
+        [{off: code('off'), cool: {'24': {low: code('x')}}}, 'cool > 24 in the IR code table must be a code'],
+        [{off: code('off'), cool: {'24': code('x'), low: {'24': code('x')}}}, 'cool in the IR code table mixes temperatures and fan speeds']
     ])('rejects a malformed table: %j', (table, message) => {
         expect(() => new IrCodeTable(table)).toThrow(message);
     });
@@ -91,211 +95,254 @@ describe('IrCodeTable', () => {
 // ---------------------------------------------------------------------------
 // The accessory
 // ---------------------------------------------------------------------------
-function makeAc(context = {}, state = {'101': 269, '102': 65}) {
-    const result = makeInstance(IRAirConditionerAccessory, state, {type: 'IRAirConditioner', name: 'Bedroom AC', irCodes: TABLE(), ...context});
-    result.instance._registerCharacteristics(result.device.state);
-    return result;
+const {Service, Characteristic} = HAP;
+const {Active, TargetHeaterCoolerState} = Characteristic;
+
+let storage;
+beforeAll(() => { storage = fs.mkdtempSync(path.join(os.tmpdir(), 'ir-codes-')); });
+afterAll(() => fs.rmSync(storage, {recursive: true}));
+
+// `saved` is the accessory context left by an earlier run.
+function makeAc({codes = TABLE(), state = {'101': 269, '102': 65}, saved = {}, ...context} = {}) {
+    fs.writeFileSync(path.join(storage, 'codes.json'), JSON.stringify(codes));
+    const made = makeInstance(IRAirConditionerAccessory, state, {type: 'IRAirConditioner', name: 'Bedroom AC', irCodesFile: 'codes.json', ...context});
+    made.platform.api.user = {storagePath: () => storage};
+    Object.assign(made.accessory.context, saved);
+    const characteristic = mockServicesByType(made.accessory, [Service.HeaterCooler]);
+    const setUp = () => made.instance._registerCharacteristics(made.device.state);
+    const sent = () => made.device.update.mock.calls.map(([dps]) => sentName(dps['201']));
+    const settle = () => jest.advanceTimersByTime(250);
+    return {...made, characteristic, setUp, sent, settle, assumed: () => made.accessory.context.irState};
 }
-const sent = device => device.update.mock.calls.map(([dps]) => sentName(dps['201']));
+function startAc(options) {
+    const ac = makeAc(options);
+    ac.setUp();
+    return ac;
+}
 
 describe('IRAirConditionerAccessory', () => {
     beforeEach(() => jest.useFakeTimers());
     afterEach(() => jest.useRealTimers());
 
     test('starts from a sensible assumed state, persisted on the accessory', () => {
-        const {instance, accessory} = makeAc();
-        expect(accessory.context.irState).toEqual({power: false, mode: 'cool', temp: 24, fan: 'low'});
-        expect(instance._getHvacActive()).toBe(HAP.Characteristic.Active.INACTIVE);
-        expect(instance._getCurrentHeaterCoolerState()).toBe(HAP.Characteristic.CurrentHeaterCoolerState.INACTIVE);
+        const {characteristic, assumed} = startAc();
+        expect(assumed()).toEqual({power: false, mode: 'cool', temp: 24, fan: 'low'});
+        expect(characteristic(Service.HeaterCooler, Active).value).toBe(Active.INACTIVE);
+        expect(characteristic(Service.HeaterCooler, Characteristic.CurrentHeaterCoolerState).value).toBe(Characteristic.CurrentHeaterCoolerState.INACTIVE);
     });
 
     test('restores the assumed state saved before a restart', () => {
-        const {instance, accessory} = makeInstance(IRAirConditionerAccessory, {}, {name: 'AC', irCodes: TABLE()});
-        accessory.context.irState = {power: true, mode: 'heat', temp: 22, fan: 'high'};
-        instance._registerCharacteristics({});
-        expect(accessory.context.irState).toEqual({power: true, mode: 'heat', temp: 22, fan: 'high'});
-        expect(instance._getTargetHeaterCoolerState()).toBe(HAP.Characteristic.TargetHeaterCoolerState.HEAT);
-        expect(instance._getRotationSpeed()).toBe(100);
+        const irState = {power: true, mode: 'heat', temp: 22, fan: 'high'};
+        const {characteristic, assumed} = startAc({saved: {irState}});
+        expect(assumed()).toEqual(irState);
+        expect(characteristic(Service.HeaterCooler, Active).value).toBe(Active.ACTIVE);
+        expect(characteristic(Service.HeaterCooler, TargetHeaterCoolerState).value).toBe(TargetHeaterCoolerState.HEAT);
+        expect(characteristic(Service.HeaterCooler, Characteristic.RotationSpeed).value).toBe(100);
+    });
+
+    test('fits a restored state to a narrower temperature range', () => {
+        const {characteristic} = startAc({maxTemperature: 26, saved: {irState: {power: true, mode: 'cool', temp: 29, fan: 'low'}}});
+        expect(characteristic(Service.HeaterCooler, Characteristic.CoolingThresholdTemperature).value).toBe(26);
+    });
+
+    test.each([
+        ['heat', {noHeat: true}],
+        ['fan', {noFanMode: true}],
+        ['dry', {noDryMode: true}]
+    ])('an AC left running in %s can still be switched off once that mode is hidden', (mode, context) => {
+        const {characteristic, settle, sent} = startAc({...context, saved: {irState: {power: true, mode, temp: 24, fan: 'low'}, irHvacMode: 'heat'}});
+        characteristic(Service.HeaterCooler, Active).set(Active.INACTIVE);
+        settle();
+        expect(sent()).toEqual(['off']);
     });
 
     test('a burst of HomeKit changes is sent as one code for the whole state', () => {
-        const {instance, device} = makeAc();
-        instance._set({power: true});
-        instance._set({mode: 'cool'});
-        instance._set({temp: 26});
+        const {characteristic, device, settle, sent} = startAc();
+        characteristic(Service.HeaterCooler, Characteristic.CoolingThresholdTemperature).set(26);
+        characteristic(Service.HeaterCooler, Active).set(Active.ACTIVE);
+        characteristic(Service.HeaterCooler, TargetHeaterCoolerState).set(TargetHeaterCoolerState.COOL);
         expect(device.update).not.toHaveBeenCalled();
-        jest.advanceTimersByTime(250);
-        expect(sent(device)).toEqual(['cool low 26']);
+        settle();
+        expect(sent()).toEqual(['cool low 26']);
     });
 
     test('repeating the same command still sends it (the blaster echoes ir_send)', () => {
-        const {instance, device} = makeAc();
-        instance._set({power: false});
-        jest.advanceTimersByTime(250);
+        const {characteristic, device, settle, sent} = startAc();
+        characteristic(Service.HeaterCooler, Active).set(Active.INACTIVE);
+        settle();
         device.state['201'] = device.update.mock.calls[0][0]['201'];
-        instance._set({power: false});
-        jest.advanceTimersByTime(250);
-        expect(sent(device)).toEqual(['off', 'off']);
+        characteristic(Service.HeaterCooler, Active).set(Active.INACTIVE);
+        settle();
+        expect(sent()).toEqual(['off', 'off']);
     });
 
-    test('rejects HomeKit changes while the blaster is unreachable', () => {
-        const {instance, device} = makeAc();
+    test('a temperature or fan speed set while the AC is off is kept, and sent once it is switched on', () => {
+        const {characteristic, assumed, settle, sent} = startAc();
+        characteristic(Service.HeaterCooler, Characteristic.CoolingThresholdTemperature).set(21);
+        characteristic(Service.HeaterCooler, Characteristic.RotationSpeed).set(100);
+        settle();
+        expect(sent()).toEqual([]); // the off code would stop an AC started with its remote
+        expect(assumed()).toMatchObject({power: false, temp: 21, fan: 'high'});
+        characteristic(Service.HeaterCooler, Active).set(Active.ACTIVE);
+        settle();
+        expect(sent()).toEqual(['cool high 21']);
+    });
+
+    test('switching off still sends when a temperature change follows right behind', () => {
+        const {characteristic, settle, sent} = startAc({saved: {irState: {power: true, mode: 'cool', temp: 24, fan: 'low'}}});
+        characteristic(Service.HeaterCooler, Active).set(Active.INACTIVE);
+        characteristic(Service.HeaterCooler, Characteristic.CoolingThresholdTemperature).set(21);
+        settle();
+        expect(sent()).toEqual(['off']);
+    });
+
+    test('answers "No Response" to reads and writes while the blaster is unreachable', () => {
+        const {characteristic, device, assumed, settle} = startAc();
+        const before = assumed();
         device.connected = false;
-        expect(() => instance._set({power: true})).toThrow(HAP.HapStatusError);
-        jest.advanceTimersByTime(250);
+        for (const [service, type] of [
+            [Service.HeaterCooler, Active], [Service.HeaterCooler, Characteristic.CurrentHeaterCoolerState],
+            [Service.HeaterCooler, TargetHeaterCoolerState], [Service.HeaterCooler, Characteristic.CurrentTemperature],
+            [Service.HeaterCooler, Characteristic.CoolingThresholdTemperature], [Service.HeaterCooler, Characteristic.RotationSpeed],
+            [Service.Fan, Characteristic.On], [Service.HumidifierDehumidifier, Active],
+            [Service.HumidifierDehumidifier, Characteristic.CurrentRelativeHumidity]
+        ]) expect(() => characteristic(service, type).get()).toThrow(HAP.HapStatusError);
+        expect(() => characteristic(Service.HeaterCooler, Active).set(Active.ACTIVE)).toThrow(HAP.HapStatusError);
+        expect(() => characteristic(Service.HeaterCooler, TargetHeaterCoolerState).set(TargetHeaterCoolerState.HEAT)).toThrow(HAP.HapStatusError);
+        settle();
         expect(device.update).not.toHaveBeenCalled();
+        expect(assumed()).toEqual(before);
+        device.connected = true;
+        expect(characteristic(Service.HeaterCooler, TargetHeaterCoolerState).get()).toBe(TargetHeaterCoolerState.COOL);
     });
 
     test('rotation speed steps map to the learned fan speeds', () => {
-        const {instance, accessory, device} = makeAc();
-        expect(instance._getRotationSpeed()).toBe(50);
-        accessory.context.irState.fan = 'high';
-        expect(instance._getRotationSpeed()).toBe(100);
-        const characteristic = accessory._mockService._mockChar;
-        expect(characteristic.setProps).toHaveBeenCalledWith({minValue: 0, maxValue: 100, minStep: 50});
-        instance._set({power: true, fan: 'low', mode: 'cool', temp: 20});
-        jest.advanceTimersByTime(250);
-        expect(sent(device)).toEqual(['cool low 20']);
+        const {characteristic, assumed} = startAc();
+        const speed = characteristic(Service.HeaterCooler, Characteristic.RotationSpeed);
+        expect(speed.setProps).toHaveBeenCalledWith({minValue: 0, maxValue: 100, minStep: 50});
+        expect(speed.value).toBe(50);
+        speed.set(100);
+        expect(assumed().fan).toBe('high');
+        speed.set(0); // sent along with switching off
+        expect(assumed().fan).toBe('high');
     });
 
     test('a table without fan speeds has no rotation speed', () => {
-        const {instance} = makeAc({irCodes: {off: code('off'), cool: temps('cool', 18, 30)}});
-        const spy = jest.spyOn(instance, '_removeCharacteristic');
-        instance._registerCharacteristics({});
-        expect(spy).toHaveBeenCalledWith(expect.anything(), HAP.Characteristic.RotationSpeed);
+        const ac = makeAc({codes: {off: code('off'), cool: temps('cool', 18, 30)}});
+        const spy = jest.spyOn(ac.instance, '_removeCharacteristic');
+        ac.setUp();
+        expect(spy).toHaveBeenCalledWith(expect.anything(), Characteristic.RotationSpeed);
     });
 
-    test('temperature and humidity come from the blaster sensor DPs', () => {
-        const {instance, device} = makeAc();
-        expect(instance._getCurrentTemperature(device.state)).toBe(26.9);
-        expect(instance._getHumidity(device.state)).toBe(65);
-        expect(instance._getCurrentTemperature({})).toBe(24); // falls back to the setpoint
-        const custom = makeAc({dpCurrentTemperature: 1, currentTemperatureDivisor: 1, dpCurrentHumidity: 2}, {'1': 23, '2': 40}).instance;
-        expect(custom._getCurrentTemperature({'1': 23})).toBe(23);
-        expect(custom._getHumidity({'2': 40})).toBe(40);
+    test('temperature and humidity come from the blaster, and are never made up', () => {
+        const {characteristic} = startAc();
+        expect(characteristic(Service.HeaterCooler, Characteristic.CurrentTemperature).get()).toBe(26.9);
+        expect(characteristic(Service.HumidifierDehumidifier, Characteristic.CurrentRelativeHumidity).get()).toBe(65);
+
+        const silent = startAc({state: {}}).characteristic;
+        expect(() => silent(Service.HeaterCooler, Characteristic.CurrentTemperature).get()).toThrow(HAP.HapStatusError);
+        expect(() => silent(Service.HumidifierDehumidifier, Characteristic.CurrentRelativeHumidity).get()).toThrow(HAP.HapStatusError);
+
+        const custom = startAc({dpCurrentTemperature: 1, currentTemperatureDivisor: 1, dpCurrentHumidity: 2, state: {'1': 23, '2': 40}}).characteristic;
+        expect(custom(Service.HeaterCooler, Characteristic.CurrentTemperature).value).toBe(23);
+        expect(custom(Service.HumidifierDehumidifier, Characteristic.CurrentRelativeHumidity).value).toBe(40);
     });
 
     test('the temperature range is the learned one, narrowed by the config', () => {
-        expect([makeAc().instance.minTemp, makeAc().instance.maxTemp]).toEqual([17, 30]);
-        const {instance} = makeAc({minTemperature: 20, maxTemperature: 28});
-        expect([instance.minTemp, instance.maxTemp]).toEqual([20, 28]);
-        const invalid = makeAc({minTemperature: 28, maxTemperature: 20}).instance;
-        expect([invalid.minTemp, invalid.maxTemp]).toEqual([17, 30]);
+        const range = context => { const {instance} = startAc(context); return [instance.minTemp, instance.maxTemp]; };
+        expect(range()).toEqual([17, 30]);
+        expect(range({minTemperature: 20, maxTemperature: 28})).toEqual([20, 28]);
+        expect(range({minTemperature: 28, maxTemperature: 20})).toEqual([17, 30]);
     });
 
     test('heater/cooler modes are the learned ones, minus noAuto and noHeat', () => {
-        const {AUTO, HEAT, COOL} = HAP.Characteristic.TargetHeaterCoolerState;
-        // The first validValues set is the heater/cooler's target state.
-        const targets = ac => ac.accessory._mockService._mockChar.setProps.mock.calls.map(([props]) => props.validValues).filter(Boolean)[0];
-        expect(targets(makeAc())).toEqual([AUTO, HEAT, COOL]);
-        expect(targets(makeAc({noHeat: true, noAuto: true}))).toEqual([COOL]);
-        expect(targets(makeAc({irCodes: {off: code('off'), heat: temps('heat', 18, 28)}}))).toEqual([HEAT]);
+        const {AUTO, HEAT, COOL} = TargetHeaterCoolerState;
+        const targets = context => startAc(context).characteristic(Service.HeaterCooler, TargetHeaterCoolerState).setProps.mock.calls[0][0].validValues;
+        expect(targets()).toEqual([AUTO, HEAT, COOL]);
+        expect(targets({noHeat: true, noAuto: true})).toEqual([COOL]);
+        expect(targets({codes: {off: code('off'), heat: temps('heat', 18, 28)}})).toEqual([HEAT]);
     });
 
-    test('no codes, unreadable codes or no heater/cooler mode disable the accessory with an error', () => {
-        expect(makeAc({irCodes: undefined}).platform.log.error)
-            .toHaveBeenCalledWith('Bedroom AC: set irCodes or irCodesFile to the codes learned from the remote; the air conditioner is disabled.');
-        expect(makeAc({irCodes: {cool: {}}}).platform.log.error).toHaveBeenCalledWith(expect.stringContaining('needs an "off" code'));
-        expect(makeAc({irCodes: undefined, irCodesFile: '/nonexistent/codes.json'}).platform.log.error)
-            .toHaveBeenCalledWith(expect.stringContaining('can\'t read the IR codes in /nonexistent/codes.json (ENOENT)'));
-        const fanOnly = makeAc({irCodes: {off: code('off'), fan: {low: code('fan low')}}});
-        expect(fanOnly.platform.log.error).toHaveBeenCalledWith(expect.stringContaining('at least one of cool, heat or auto'));
-        expect(fanOnly.instance.hvacModes).toEqual([]);
+    test.each([
+        ['no codes file', {irCodesFile: ''}, 'irCodesFile isn\'t set'],
+        ['a missing codes file', {irCodesFile: '/nonexistent/codes.json'}, 'can\'t read the IR codes in /nonexistent/codes.json (ENOENT)'],
+        ['a malformed table', {codes: {cool: {}}}, 'needs an "off" code'],
+        ['no heater/cooler mode', {codes: {off: code('off'), fan: {low: code('fan low')}}}, 'at least one of cool, heat or auto']
+    ])('can\'t be set up with %s', (_, options, message) => {
+        expect(makeAc(options).setUp).toThrow(message);
     });
 
-    test('irCodesFile is read relative to the Homebridge storage directory, comments allowed', () => {
-        const fs = require('fs');
-        const os = require('os');
-        const path = require('path');
-        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ir-codes-'));
-        fs.writeFileSync(path.join(dir, 'bedroom.json'), '// learned 2026-12-25\n' + JSON.stringify(TABLE()));
-        const {instance, platform} = makeInstance(IRAirConditionerAccessory, {}, {name: 'AC', irCodesFile: 'bedroom.json'});
-        platform.api.user = {storagePath: () => dir};
-        instance._registerCharacteristics({});
-        expect(platform.log.error).not.toHaveBeenCalled();
-        expect(instance.codes.modes).toContain('cool');
-        fs.rmSync(dir, {recursive: true});
+    test('the codes file may have comments', () => {
+        fs.writeFileSync(path.join(storage, 'commented.json'), '// learned 2026-12-25\n' + JSON.stringify(TABLE()));
+        expect(startAc({irCodesFile: 'commented.json'}).instance.codes.modes).toContain('cool');
     });
 });
 
 describe('IRAirConditionerAccessory — fan-only and dry modes', () => {
     beforeEach(() => jest.useFakeTimers());
     afterEach(() => jest.useRealTimers());
-    const {Active} = HAP.Characteristic;
 
     test('switching the fan on runs fan-only; the heater/cooler shows inactive', () => {
-        const {instance, accessory, device} = makeAc();
-        instance._setModeActive('fan', true);
-        expect(accessory.context.irState).toMatchObject({power: true, mode: 'fan'});
-        expect(instance._isMode('fan')).toBe(true);
-        expect(instance._getHvacActive()).toBe(Active.INACTIVE);
-        jest.advanceTimersByTime(250);
-        expect(sent(device)).toEqual(['fan low']);
+        const {characteristic, settle, sent} = startAc();
+        characteristic(Service.Fan, Characteristic.On).set(true);
+        expect(characteristic(Service.Fan, Characteristic.On).value).toBe(true);
+        expect(characteristic(Service.HeaterCooler, Active).value).toBe(Active.INACTIVE);
+        settle();
+        expect(sent()).toEqual(['fan low']);
     });
 
     test('turning off another tile leaves the running mode alone', () => {
-        const {instance, accessory, device} = makeAc();
-        instance._setModeActive('dry', true);
-        jest.advanceTimersByTime(250);
-        instance._setModeActive('cool', false); // HomeKit switching the heater/cooler tile off
-        instance._setModeActive('fan', false);
-        jest.advanceTimersByTime(250);
-        expect(accessory.context.irState).toMatchObject({power: true, mode: 'dry'});
-        expect(sent(device)).toEqual(['dry 24']);
+        const {characteristic, assumed, settle, sent} = startAc();
+        characteristic(Service.HumidifierDehumidifier, Active).set(Active.ACTIVE);
+        settle();
+        characteristic(Service.HeaterCooler, Active).set(Active.INACTIVE);
+        characteristic(Service.Fan, Characteristic.On).set(false);
+        settle();
+        expect(assumed()).toMatchObject({power: true, mode: 'dry'});
+        expect(sent()).toEqual(['dry 24']);
     });
 
     test('an off while the AC is believed off is still sent (it may have been turned on by the remote)', () => {
-        const {instance, device} = makeAc();
-        instance._setModeActive('cool', false);
-        instance._setModeActive('fan', false);
-        instance._setModeActive('dry', false);
-        jest.advanceTimersByTime(250);
-        expect(sent(device)).toEqual(['off']);
+        const {characteristic, settle, sent} = startAc();
+        characteristic(Service.HeaterCooler, Active).set(Active.INACTIVE);
+        characteristic(Service.Fan, Characteristic.On).set(false);
+        characteristic(Service.HumidifierDehumidifier, Active).set(Active.INACTIVE);
+        settle();
+        expect(sent()).toEqual(['off']);
     });
 
     test('turning off the active mode powers the AC off', () => {
-        const {instance, accessory} = makeAc();
-        instance._setModeActive('dry', true);
-        instance._setModeActive('dry', false);
-        expect(accessory.context.irState.power).toBe(false);
+        const {characteristic, settle, sent} = startAc();
+        characteristic(Service.HumidifierDehumidifier, Active).set(Active.ACTIVE);
+        settle();
+        characteristic(Service.HumidifierDehumidifier, Active).set(Active.INACTIVE);
+        settle();
+        expect(sent()).toEqual(['dry 24', 'off']);
     });
 
     test('the heater/cooler comes back in the last auto/heat/cool mode', () => {
-        const {instance, accessory} = makeAc();
-        instance._setHvacMode('heat');
-        expect(accessory.context.irState.power).toBe(false); // remembered, nothing sent while off
-        instance._setModeActive('fan', true);
-        instance._setModeActive(accessory.context.irHvacMode, true);
-        expect(accessory.context.irState).toMatchObject({power: true, mode: 'heat'});
-        expect(instance._getTargetHeaterCoolerState()).toBe(HAP.Characteristic.TargetHeaterCoolerState.HEAT);
+        const {characteristic, assumed, settle, sent} = startAc();
+        characteristic(Service.HeaterCooler, TargetHeaterCoolerState).set(TargetHeaterCoolerState.HEAT);
+        settle();
+        expect(sent()).toEqual([]); // remembered, nothing sent while off
+        characteristic(Service.Fan, Characteristic.On).set(true);
+        characteristic(Service.HeaterCooler, Active).set(Active.ACTIVE);
+        expect(assumed()).toMatchObject({power: true, mode: 'heat'});
+        expect(characteristic(Service.Fan, Characteristic.On).value).toBe(false);
     });
 
     test('changing auto/heat/cool while running applies it immediately', () => {
-        const {instance, accessory, device} = makeAc();
-        instance._setModeActive('cool', true);
-        instance._setHvacMode('auto');
-        jest.advanceTimersByTime(250);
-        expect(accessory.context.irState.mode).toBe('auto');
-        expect(sent(device)).toEqual(['auto low 24']);
+        const {characteristic, settle, sent} = startAc({saved: {irState: {power: true, mode: 'cool', temp: 24, fan: 'low'}}});
+        characteristic(Service.HeaterCooler, TargetHeaterCoolerState).set(TargetHeaterCoolerState.AUTO);
+        settle();
+        expect(sent()).toEqual(['auto low 24']);
     });
 
-    test('fan and dry tiles exist only for learned modes', () => {
-        const coolOnly = makeInstance(IRAirConditionerAccessory, {}, {name: 'AC', irCodes: {off: code('off'), cool: temps('cool', 18, 30)}});
-        coolOnly.accessory.getService.mockImplementation(type => (type === HAP.Service.HeaterCooler ? coolOnly.accessory._mockService : undefined));
-        coolOnly.instance._registerCharacteristics({});
-        expect(coolOnly.accessory.addService).not.toHaveBeenCalledWith(HAP.Service.Fan, expect.anything());
-        expect(coolOnly.accessory.addService).not.toHaveBeenCalledWith(HAP.Service.HumidifierDehumidifier, expect.anything());
-        expect(coolOnly.accessory.addService).toHaveBeenCalledWith(HAP.Service.HumiditySensor, 'AC Humidity');
-    });
-
-    test('the humidity sensor service is only added when dry mode is hidden', () => {
-        const withDry = makeAc();
-        expect(withDry.accessory.addService).not.toHaveBeenCalledWith(HAP.Service.HumiditySensor, expect.anything());
-        const noDry = makeInstance(IRAirConditionerAccessory, {}, {name: 'AC', irCodes: TABLE(), noDryMode: true});
-        noDry.accessory.getService.mockImplementation(type => (type === HAP.Service.HeaterCooler ? noDry.accessory._mockService : undefined));
-        noDry.instance._registerCharacteristics({});
-        expect(noDry.accessory.addService).toHaveBeenCalledWith(HAP.Service.HumiditySensor, 'AC Humidity');
-        expect(noDry.accessory.addService).toHaveBeenCalledWith(HAP.Service.Fan, 'AC Fan');
-        expect(noDry.accessory.addService).not.toHaveBeenCalledWith(HAP.Service.HumidifierDehumidifier, expect.anything());
+    test('fan and dry tiles exist only for learned modes, and humidity gets its own sensor without dry', () => {
+        const added = context => startAc(context).accessory.addService.mock.calls.map(([type, name]) => [type, name]);
+        expect(added()).toEqual([[Service.Fan, 'Bedroom AC Fan'], [Service.HumidifierDehumidifier, 'Bedroom AC Dry']]);
+        expect(added({noDryMode: true})).toEqual([[Service.Fan, 'Bedroom AC Fan'], [Service.HumiditySensor, 'Bedroom AC Humidity']]);
+        expect(added({codes: {off: code('off'), cool: temps('cool', 18, 30)}})).toEqual([[Service.HumiditySensor, 'Bedroom AC Humidity']]);
+        expect(added({codes: {off: code('off'), cool: temps('cool', 18, 30)}, noHumidity: true})).toEqual([]);
     });
 });

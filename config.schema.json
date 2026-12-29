@@ -774,6 +774,14 @@
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['IRAirConditioner'].includes(model.devices[arrayIndices].type);"
               }
             },
+            "dpIrSend": {
+              "title": "IR send DP",
+              "type": "integer",
+              "placeholder": "201",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['IRAirConditioner'].includes(model.devices[arrayIndices].type);"
+              }
+            },
             "noFanMode": {
               "title": "Hide the fan-only mode (Fan tile)",
               "type": "boolean",

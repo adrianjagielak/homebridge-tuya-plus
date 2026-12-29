@@ -202,6 +202,36 @@ function makeMockPlatform() {
     };
 }
 
+// Give the accessory one mock service per HAP service type, each with its own
+// characteristics that remember their handlers. `types` are the services it
+// already has. Returns a lookup for a characteristic, undefined while its
+// service isn't on the accessory.
+function mockServicesByType(accessory, types) {
+    const services = new Map();
+    const addService = type => {
+        const characteristics = new Map();
+        const service = makeMockService(type.UUID);
+        service.getCharacteristic = jest.fn(c => {
+            if (!characteristics.has(c)) {
+                const characteristic = makeMockCharacteristic(undefined);
+                characteristic.onGet = jest.fn(function(fn) { this.get = fn; return this; });
+                characteristic.onSet = jest.fn(function(fn) { this.set = fn; return this; });
+                characteristics.set(c, characteristic);
+            }
+            return characteristics.get(c);
+        });
+        services.set(type, service);
+        return service;
+    };
+    types.forEach(addService);
+    accessory.getService = jest.fn(type => services.get(type));
+    accessory.addService = jest.fn(addService);
+    accessory.removeService = jest.fn(service => {
+        for (const [type, s] of services) if (s === service) services.delete(type);
+    });
+    return (type, characteristic) => services.get(type) && services.get(type).getCharacteristic(characteristic);
+}
+
 // Build a BaseAccessory (or subclass) instance without triggering the device lifecycle.
 // Pass isNew=false so _registerPlatformAccessory is skipped.
 // The device.once/on calls are recorded but not triggered.
@@ -213,4 +243,4 @@ function makeInstance(AccessoryClass, deviceState = {}, deviceContext = {}) {
     return { instance, platform, accessory, device };
 }
 
-module.exports = { HAP, makeInstance, makeMockPlatform, makeMockAccessory, makeMockDevice, makeMockCharacteristic, makeMockService };
+module.exports = { HAP, makeInstance, mockServicesByType, makeMockPlatform, makeMockAccessory, makeMockDevice, makeMockCharacteristic, makeMockService };

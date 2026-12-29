@@ -1,43 +1,13 @@
 'use strict';
 
 const IRBlasterAccessory = require('../lib/IRBlasterAccessory');
-const { makeInstance, makeMockService, HAP } = require('./support/mocks');
+const { makeInstance, mockServicesByType, HAP } = require('./support/mocks');
 
-// One mock service per HAP service type, each with its own characteristics.
 function makeBlaster(state = {}, context = {}, {withHumidityService = false} = {}) {
     const made = makeInstance(IRBlasterAccessory, state, {name: 'Blaster', type: 'irblaster', ...context});
     const {accessory, device} = made;
-    const services = new Map();
-    const serviceFor = type => {
-        if (!services.has(type)) {
-            const service = makeMockService();
-            const characteristics = new Map();
-            service.getCharacteristic = jest.fn(c => {
-                if (!characteristics.has(c)) {
-                    const handlers = {};
-                    const characteristic = {
-                        value: undefined,
-                        setProps: jest.fn().mockReturnThis(),
-                        setValue: jest.fn().mockReturnThis(),
-                        updateValue: jest.fn(function(v) { this.value = v; return this; }),
-                        onGet: jest.fn(function(fn) { handlers.get = fn; return this; }),
-                        get: () => handlers.get()
-                    };
-                    characteristics.set(c, characteristic);
-                }
-                return characteristics.get(c);
-            });
-            services.set(type, service);
-        }
-        return services.get(type);
-    };
-    const present = new Set([HAP.Service.TemperatureSensor]);
-    if (withHumidityService) present.add(HAP.Service.HumiditySensor);
-    accessory.getService = jest.fn(type => present.has(type) ? serviceFor(type) : undefined);
-    accessory.addService = jest.fn(type => { present.add(type); return serviceFor(type); });
-    accessory.removeService = jest.fn(service => {
-        for (const [type, s] of services) if (s === service) present.delete(type);
-    });
+    const {TemperatureSensor, HumiditySensor} = HAP.Service;
+    const characteristic = mockServicesByType(accessory, withHumidityService ? [TemperatureSensor, HumiditySensor] : [TemperatureSensor]);
 
     const listeners = [];
     device.on = jest.fn((event, fn) => { if (event === 'change') listeners.push(fn); });
@@ -47,11 +17,10 @@ function makeBlaster(state = {}, context = {}, {withHumidityService = false} = {
     };
 
     made.instance._registerCharacteristics(device.state);
-    const characteristic = (service, c) => services.get(service) && services.get(service).getCharacteristic(c);
     return {
-        ...made, emit, present,
-        temperature: () => characteristic(HAP.Service.TemperatureSensor, HAP.Characteristic.CurrentTemperature),
-        humidity: () => characteristic(HAP.Service.HumiditySensor, HAP.Characteristic.CurrentRelativeHumidity)
+        ...made, emit,
+        temperature: () => characteristic(TemperatureSensor, HAP.Characteristic.CurrentTemperature),
+        humidity: () => characteristic(HumiditySensor, HAP.Characteristic.CurrentRelativeHumidity)
     };
 }
 
@@ -112,9 +81,9 @@ describe('IRBlasterAccessory', () => {
     });
 
     test('noHumidity removes the humidity sensor', () => {
-        const {accessory, present} = makeBlaster({'101': 250, '102': 60}, {noHumidity: true}, {withHumidityService: true});
+        const {accessory, humidity} = makeBlaster({'101': 250, '102': 60}, {noHumidity: true}, {withHumidityService: true});
         expect(accessory.removeService).toHaveBeenCalledTimes(1);
-        expect(present.has(HAP.Service.HumiditySensor)).toBe(false);
+        expect(humidity()).toBeUndefined();
         expect(accessory.addService).not.toHaveBeenCalled();
     });
 

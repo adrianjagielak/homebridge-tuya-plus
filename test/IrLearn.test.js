@@ -18,12 +18,30 @@ describe('IrLearn', () => {
             'fan low', 'fan high',
             'dry 24', 'dry 25'
         ]);
-        expect(steps.filter(step => step.firstOfRun).map(step => step.path.join(' '))).toEqual(['cool low 24', 'cool high 24', 'dry 24']);
     });
 
     test('rejects unknown or missing modes', () => {
         expect(() => IrLearn.learnPlan({modes: ['turbo']})).toThrow('unknown mode turbo');
         expect(() => IrLearn.learnPlan({modes: []})).toThrow('at least one mode');
+    });
+
+    test('rejects fan speeds that would be read as temperatures', () => {
+        expect(() => IrLearn.learnPlan({modes: ['cool'], fans: ['1', '2', '3'], temperatures: [24]})).toThrow('the fan speed 1, 2, 3 would be read as a temperature');
+        expect(() => IrLearn.learnPlan({modes: ['cool'], fans: ['low', '2'], temperatures: [24]})).toThrow('the fan speed 2');
+        expect(IrLearn.learnPlan({modes: ['cool'], fans: ['speed1'], temperatures: [24]})).toHaveLength(2);
+    });
+
+    test('checks that a resumed file has room for the planned codes', () => {
+        const plan = options => IrLearn.learnPlan({modes: ['cool'], temperatures: [24, 25], ...options});
+        const learned = {off: 'AAAA', cool: {'24': 'AAAA'}};
+        expect(() => IrLearn.checkPlanFits({}, plan())).not.toThrow();
+        expect(() => IrLearn.checkPlanFits(learned, plan())).not.toThrow();
+        expect(learned).toEqual({off: 'AAAA', cool: {'24': 'AAAA'}});
+        expect(() => IrLearn.checkPlanFits(learned, plan({fans: ['low']}))).toThrow('mixes temperatures and fan speeds');
+        expect(() => IrLearn.checkPlanFits({fan: 'AAAA'}, plan({modes: ['fan'], fans: ['low'], modesWithoutTemperature: ['fan']}))).toThrow('fan was learned with other fan speeds or temperatures');
+        expect(() => IrLearn.checkPlanFits({cool: {low: {'24': 'AAAA'}}}, plan({fans: ['low'], modesWithoutTemperature: ['cool']}))).toThrow('cool was learned with other fan speeds or temperatures');
+        expect(() => IrLearn.checkPlanFits({commands: {}}, plan())).toThrow('under "commands"');
+        expect(() => IrLearn.checkPlanFits([], plan())).toThrow('must hold an object');
     });
 
     test('describes a step for the prompt', () => {

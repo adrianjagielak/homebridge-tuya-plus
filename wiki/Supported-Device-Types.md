@@ -40,6 +40,7 @@ If you are looking for verified configurations for your specific device, please 
 |Smoke Sensor|`SmokeSensor`|Smoke detectors <small>([instructions](Cloud-Sensors.md))</small>|
 |Leak Sensor|`LeakSensor`|Water leak and gas detectors <small>([instructions](Cloud-Sensors.md))</small>|
 |IR Blaster|`IRBlaster`|The temperature and humidity sensor of Wi-Fi IR blasters <small>([instructions](IR-Blasters.md))</small>|
+|IR Air Conditioner|`IRAirConditioner`|Any air conditioner with an IR remote, through a Wi-Fi IR blaster <small>([instructions](IR-Air-Conditioners.md))</small>|
 
 
 

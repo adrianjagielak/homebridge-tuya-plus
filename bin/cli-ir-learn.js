@@ -7,13 +7,14 @@ const readline = require('readline');
 const program = require('commander');
 const TuyaAccessory = require('../lib/TuyaAccessory');
 const TuyaDiscovery = require('../lib/TuyaDiscovery');
-const TuyaIr = require('../lib/TuyaIr');
 const IrCodeTable = require('../lib/IrCodeTable');
 const {findConfigPath, selectDevice} = require('../lib/LanGroupDiscovery');
-const {parseList, parseTemperatures, learnPlan, describeStep, hasCode, setCode, learnedCode} = require('../lib/IrLearn');
+const {parseList, parseTemperatures, learnPlan, describeStep, hasCode, setCode, checkPlanFits} = require('../lib/IrLearn');
+const IrLearnSession = require('../lib/IrLearnSession');
 
 const DISCOVERY_TIMEOUT = 20000;
-const REARM_DELAY = 500;
+const CONNECT_HINT_DELAY = 15000;
+const EXIT_DELAY = 500;
 
 program
     .name('tuya-lan-ir-learn')
@@ -27,7 +28,7 @@ program
     .option('--protocol <version>', 'Tuya protocol version of the blaster, such as 3.3 (default: found on the LAN)')
     .option('--out <path>', 'code file to write; an existing one is resumed, skipping codes it already has')
     .option('--modes <list>', 'modes to learn: any of auto, cool, heat, dry, fan', 'cool')
-    .option('--fans <list>', 'fan speeds to learn, slowest first, as the remote names them (e.g. low,mid,high,auto)', '')
+    .option('--fans <list>', 'fan speeds to learn, slowest first, by names that aren\'t numbers (e.g. low,mid,high,auto)', '')
     .option('--temps <list>', 'temperatures to learn, such as 18-30 or 20,22,24', '18-30')
     .option('--modes-without-temp <list>', 'modes the remote sends without a temperature', 'fan')
     .option('--modes-without-fan <list>', 'modes the remote sends without a fan speed', '')
@@ -58,11 +59,12 @@ function resolveBlaster() {
         const device = selectDevice(config, program.device);
         if (!device.key) fail(`${device.name || device.id} has no local key in ${configPath}.`);
         return {
-            id: device.id,
-            key: device.key,
+            id: String(device.id).trim(),
+            key: String(device.key).trim(),
             name: device.name || device.id,
             ip: program.ip || device.ip,
-            version: program.protocol || device.version || device.forceVersion
+            port: device.port,
+            version: program.protocol || device.forceVersion || device.version
         };
     } catch (error) {
         return fail(error.message);
@@ -100,7 +102,7 @@ function readTable(file) {
 function writeTable(file, table) {
     const ordered = {off: table.off};
     for (const mode of IrCodeTable.MODES) if (table[mode]) ordered[mode] = table[mode];
-    fs.writeFileSync(file, JSON.stringify(ordered, null, 2) + '\n');
+    fs.writeFileSync(file, JSON.stringify({...ordered, ...table}, null, 2) + '\n');
 }
 
 async function main() {
@@ -121,15 +123,20 @@ async function main() {
     }
 
     const table = readTable(out);
+    try {
+        checkPlanFits(table, steps);
+    } catch (error) {
+        fail(`These codes can't be added to ${out}: ${error.message}. Repeat the options the file was made with, or name another file with --out.`);
+    }
     const todo = steps.filter(step => !hasCode(table, step.path));
     if (!todo.length) {
         console.log(`${out} already has all ${steps.length} codes.`);
         return;
     }
 
-    const blaster = await discover(resolveBlaster());
-    const dpSend = String(program.dpSend);
-    const dpLearn = String(program.dpLearn);
+    const target = resolveBlaster();
+    if (!TuyaAccessory.isValidLocalKey(target.key)) fail(`The local key of ${target.name} must be exactly 16 characters.`);
+    const blaster = await discover(target);
 
     console.log(`
 Learning ${todo.length} of ${steps.length} codes into ${out}.
@@ -152,78 +159,46 @@ resume where you stopped.
 
     const device = new TuyaAccessory({
         id: blaster.id, key: blaster.key, ip: blaster.ip, version: blaster.version,
+        ...(blaster.port && {port: blaster.port}),
         name: blaster.name, log: quietLog, connect: false
     });
+    const session = new IrLearnSession({device, steps: todo, dpSend: String(program.dpSend), dpLearn: String(program.dpLearn)});
 
-    let index = 0;
-    let armed = false;
-    let finished = false;
-
-    const arm = () => {
-        armed = false;
-        device.update({[dpSend]: TuyaIr.STUDY_EXIT});
-        setTimeout(() => {
-            if (finished) return;
-            device.update({[dpSend]: TuyaIr.STUDY});
-            armed = true;
-            console.log(`[${index + 1}/${todo.length}] ${describeStep(todo[index])}`);
-        }, REARM_DELAY);
-    };
-
-    const finish = () => {
-        if (finished) return;
-        finished = true;
-        if (device.connected) device.update({[dpSend]: TuyaIr.STUDY_EXIT});
+    session.on('waiting', (step, index) => console.log(`[${index + 1}/${todo.length}] ${describeStep(step)}`));
+    session.on('learned', (step, code) => {
+        setCode(table, step.path, code);
+        writeTable(out, table);
+        console.log('    learned');
+    });
+    session.on('done', () => {
         const learned = steps.filter(step => hasCode(table, step.path)).length;
         console.log(`\n${learned} of ${steps.length} codes are in ${out}.`);
         if (hasCode(table, ['off'])) {
             console.log(`\nCopy the file next to Homebridge's config.json and add this to the air conditioner's entry:\n\n  "irCodesFile": "${path.basename(out)}"\n`);
         }
-        setTimeout(() => process.exit(0), REARM_DELAY);
-    };
-
-    const next = () => {
-        index++;
-        if (index >= todo.length) return finish();
-        arm();
-    };
-
-    device.on('change', changes => {
-        if (!armed || !Object.prototype.hasOwnProperty.call(changes, dpLearn)) return;
-        const code = learnedCode(changes[dpLearn]);
-        if (!code) return;
-        setCode(table, todo[index].path, code);
-        writeTable(out, table);
-        console.log('    learned');
-        next();
+        setTimeout(() => process.exit(0), EXIT_DELAY); // lets the last command reach the blaster
     });
 
-    let connectedOnce = false;
-    device.on('connect', () => {
-        if (connectedOnce) {
-            if (!finished) arm();
-            return;
-        }
-        connectedOnce = true;
+    const connectHint = setTimeout(() => {
+        console.log(`Still trying to connect to ${blaster.name} (${blaster.ip}). Is Homebridge or another app connected to it?`);
+    }, CONNECT_HINT_DELAY);
+    device.once('connect', () => {
+        clearTimeout(connectHint);
         console.log(`Connected to ${blaster.name} (${blaster.ip}, ${blaster.version}).\n`);
-        arm();
     });
 
     const input = readline.createInterface({input: process.stdin});
     input.on('line', line => {
         const command = line.trim().toLowerCase();
-        if (command === 'q') return finish();
+        if (command === 'q') session.stop();
         if (command === 's') {
             console.log('    skipped');
-            return next();
+            session.skip();
         }
-        if (command === 'r' && index > 0) {
-            index--;
-            return arm();
-        }
+        if (command === 'r') session.back();
     });
-    input.on('close', finish);
-    process.on('SIGINT', finish);
+    input.on('close', () => session.stop());
+    process.on('SIGINT', () => session.stop());
 
     device._connect();
 }
