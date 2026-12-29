@@ -80,6 +80,9 @@ const HAP = {
         SmokeSensor: { UUID: '87' },
         Doorbell: { UUID: '41' },
         AccessoryInformation: { UUID: '3E' },
+        CameraRTPStreamManagement: { UUID: '110' },
+        Microphone: { UUID: '112' },
+        Speaker: { UUID: '113' },
     },
     Formats: { FLOAT: 'float', UINT32: 'uint32', UINT16: 'uint16' },
     // Homebridge 2 removed the READ/WRITE aliases, so they are left out here too.

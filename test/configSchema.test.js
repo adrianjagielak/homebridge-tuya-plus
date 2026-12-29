@@ -73,6 +73,17 @@ describe('config.schema.json device options', () => {
     expect([...options, ...dataPoints].filter(option => !(option in deviceOptions))).toEqual([]);
   });
 
+  // Read by the platform rather than an accessory, so the test above misses it.
+  test('offers separateAccessories for every type with gangs, except MultiLight, which has no choice', () => {
+    const { condition } = deviceOptions.separateAccessories;
+    const isShown = type => !!new Function('model', 'arrayIndices', condition.functionBody)({ devices: [{ type }] }, [0]);
+    const types = deviceOptions.type.oneOf.map(option => option.enum[0]);
+    const withGangs = types.filter(type => fs.existsSync(join(ROOT, 'lib', `${type}Accessory.js`))
+      && require(`../lib/${type}Accessory`).getGangs);
+    expect(withGangs).toContain('MultiLight');
+    expect(types.filter(isShown).sort()).toEqual(withGangs.filter(type => type !== 'MultiLight').sort());
+  });
+
   // Switches for developing and testing the plugin: kept when the form is saved,
   // but never shown to anyone who hasn't set them.
   test('shows the debug switches and fake only when they are already set', () => {
