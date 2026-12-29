@@ -107,6 +107,14 @@ function coerceBoolean(value, defaultValue) {
         : df;
 }
 
+// Config text for an AccessoryInformation field, or '' when it is missing or too
+// short: HAP-NodeJS refuses a model or serial number under two characters.
+function toInfoText(value, minLength = 1) {
+  if (typeof value !== 'string' && typeof value !== 'number') return '';
+  const text = String(value).trim();
+  return text.length >= minLength ? text : '';
+}
+
 // Return a drop-in replacement for the Homebridge logger whose .debug() emits
 // at info level instead, leaving every other method (and the callable form)
 // untouched. Wrapping the platform's logger once and threading it down to every
@@ -727,23 +735,10 @@ class TuyaLan {
         deviceConfig.UUID,
         expectedCategory,
       );
-      accessory
-        .getService(Service.AccessoryInformation)
-        .setCharacteristic(
-          Characteristic.Manufacturer,
-          deviceConfig.manufacturer || 'Unknown',
-        )
-        .setCharacteristic(
-          Characteristic.Model,
-          deviceConfig.model || 'Unknown',
-        )
-        .setCharacteristic(
-          Characteristic.SerialNumber,
-          deviceConfig.id.slice(8),
-        );
-
       isCached = false;
     }
+
+    this._updateAccessoryInformation(accessory, deviceConfig);
 
     if (accessory && accessory.displayName !== deviceConfig.name) {
       this.log.info(
@@ -759,6 +754,41 @@ class TuyaLan {
       deviceConfig.UUID,
       new Accessory(this, accessory, device, !isCached),
     );
+  }
+
+  // Runs on every start, not only for new accessories: a cached accessory would
+  // otherwise never pick up config changes, and Homebridge resets the cached
+  // firmware revision at startup (which is also what undoes a removed option).
+  _updateAccessoryInformation(accessory, deviceConfig) {
+    const { id, manufacturer, model, serialNumber, firmwareVersion } =
+      deviceConfig;
+    const info = accessory
+      .getService(Service.AccessoryInformation)
+      .setCharacteristic(
+        Characteristic.Manufacturer,
+        toInfoText(manufacturer) || 'Unknown',
+      )
+      .setCharacteristic(Characteristic.Model, toInfoText(model, 2) || 'Unknown')
+      .setCharacteristic(
+        Characteristic.SerialNumber,
+        toInfoText(serialNumber, 2) ||
+          toInfoText(id.slice(8), 2) ||
+          'Default-SerialNumber',
+      );
+
+    const firmwareText = toInfoText(firmwareVersion);
+    if (!firmwareText) return;
+
+    // HomeKit expects x[.y[.z]], but HAP-NodeJS passes on any string unchecked.
+    // A "v" prefix is dropped, as versions are often written that way.
+    const [, firmware] = /^v?(\d+(?:\.\d+){0,2})$/i.exec(firmwareText) || [];
+    if (firmware) info.setCharacteristic(Characteristic.FirmwareRevision, firmware);
+    else
+      this.log.warn(
+        '%s: ignoring firmwareVersion "%s"; HomeKit needs a version number like 1.2.3.',
+        deviceConfig.name,
+        firmwareText,
+      );
   }
 
   removeAccessory(homebridgeAccessory) {

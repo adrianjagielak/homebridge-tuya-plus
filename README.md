@@ -197,6 +197,8 @@ These options apply to every device type:
 | `version` | Tuya protocol version (`3.1` to `3.5`) for a device reached through `ip`. Detected automatically when the device is discovered; an undiscovered device without it is assumed to use `3.5`. |
 | `forceVersion` | Uses this protocol version even if the device advertises another. Only for devices that misbehave with their detected version. |
 | `manufacturer`, `model` | Shown in the accessory's details in the Home app. |
+| `serialNumber` | Serial number shown in the Home app, at least 2 characters. Default: the end of the device's `id`. |
+| `firmwareVersion` | Firmware version shown in the Home app, as a version number like `"1.2.3"`. It's only a label: the plugin doesn't read the real version from the device. |
 
 All other options are specific to a type, such as data-point overrides, speed counts or temperature ranges. The [device type reference](https://github.com/adrianjagielak/homebridge-tuya-plus/blob/main/wiki/Supported-Device-Types.md) documents each one with its default.
 
