@@ -9,6 +9,7 @@ const TuyaAccessory = require('../lib/TuyaAccessory');
 const TuyaDiscovery = require('../lib/TuyaDiscovery');
 const IrCodeTable = require('../lib/IrCodeTable');
 const {findConfigPath, selectDevice} = require('../lib/LanGroupDiscovery');
+const {describeError} = require('../lib/LogRedaction');
 const {parseList, parseTemperatures, learnPlan, describeStep, hasCode, setCode, checkPlanFits} = require('../lib/IrLearn');
 const IrLearnSession = require('../lib/IrLearnSession');
 
@@ -53,7 +54,7 @@ function resolveBlaster() {
     try {
         config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
     } catch (error) {
-        fail(`Unable to read ${configPath}: ${error.code === 'EACCES' ? 'permission denied (try running with sudo)' : error.message}`);
+        fail(`Unable to read ${configPath}: ${error.code === 'EACCES' ? 'permission denied (try running with sudo)' : describeError(error)}`);
     }
     try {
         const device = selectDevice(config, program.device);

@@ -5,9 +5,10 @@
 
 const crypto = require('crypto');
 const EventEmitter = require('events');
+const fs = require('fs');
 const https = require('https');
 const util = require('util');
-const { HAP, makeMockAccessory } = require('./support/mocks');
+const { HAP, makeMockAccessory, makeMockCharacteristic, makeMockService } = require('./support/mocks');
 const TuyaAccessory = require('../lib/TuyaAccessory');
 const TuyaCloudApi = require('../lib/TuyaCloudApi');
 const TuyaCloudDevice = require('../lib/TuyaCloudDevice');
@@ -26,7 +27,7 @@ const PRIVATE = {
     publicIp: PUBLIC_IP,
     accessId: 'gnzgedp95w77zvrmrfv9',
     accessKey: 'x6ueh4kxj94cewxy97eft8edv6u2yb7y',
-    account: 'resident@example.com',
+    account: 'residentashley',
     password: 'ACCOUNTPASSWORD1',
     passwordHash: crypto.createHash('md5').update('ACCOUNTPASSWORD1').digest('hex'),
     token: 'kh9dpuir339fk63ti5t4y2qjfmjqqa9m',
@@ -42,11 +43,11 @@ const PRIVATE = {
     mqttTopic: 'cloud/token/in/4ijb6majmj8hdw8gdrnt',
     pictureUrl: PICTURE_URL,
     pictureUrlBase64: Buffer.from(PICTURE_URL).toString('base64'),
-    doorCode: '471199'
+    doorCode: '4711990815'
 };
 // The end of a long value counts as well: masking used to leave it readable.
 const FRAGMENTS = Object.values(PRIVATE)
-    .flatMap(value => value.length >= 16 ? [value, value.slice(-4)] : [value]).filter(fragment => fragment !== '.com');
+    .flatMap(value => value.length >= 16 ? [value, value.slice(-4)] : [value]);
 const MARKERS = FRAGMENTS.flatMap(fragment => [fragment, Buffer.from(fragment).toString('hex')]);
 
 function makeLog() {
@@ -56,9 +57,9 @@ function makeLog() {
     return { log, lines };
 }
 
-function expectPrivate(lines) {
+function expectPrivate(lines, moreMarkers = []) {
     expect(lines.length).toBeGreaterThan(0);
-    const leaks = MARKERS.filter(marker => lines.some(line => line.includes(marker)));
+    const leaks = [...MARKERS, ...moreMarkers].filter(marker => lines.some(line => line.includes(marker)));
     expect(leaks.map(marker => [marker, lines.find(line => line.includes(marker))])).toEqual([]);
 }
 
@@ -66,6 +67,21 @@ afterEach(() => {
     jest.restoreAllMocks();
     jest.useRealTimers();
 });
+
+// An accessory that already has every service, each with its own characteristics.
+function makeAccessory() {
+    const characteristics = new Map();
+    const service = Object.assign(makeMockService(), {
+        addLinkedService: jest.fn(),
+        getCharacteristic: jest.fn(type => {
+            if (!characteristics.has(type)) characteristics.set(type, makeMockCharacteristic(0));
+            return characteristics.get(type);
+        })
+    });
+    return Object.assign(makeMockAccessory(), {
+        addService: jest.fn(() => service), getService: jest.fn(() => service), getServiceById: jest.fn(() => service)
+    });
+}
 
 describe('every device type', () => {
     const Characteristic = Object.assign(class {}, HAP.Characteristic);
@@ -76,12 +92,14 @@ describe('every device type', () => {
     };
     let TuyaLan;
     require('../index')({
-        platformAccessory: function PlatformAccessory() { return makeMockAccessory(); },
+        platformAccessory: function PlatformAccessory() { return makeAccessory(); },
         hap,
         registerPlatform: (plugin, name, cls) => { TuyaLan = cls; }
     });
-    const types = configSchema.schema.properties.devices.items.properties.type.oneOf
-        .map(option => option.enum[0]).filter(type => type !== 'null');
+    const types = [
+        'Doorbell', // supported, but not offered in the settings form
+        ...configSchema.schema.properties.devices.items.properties.type.oneOf.map(option => option.enum[0]).filter(type => type !== 'null')
+    ];
 
     // Every data point holds the private value, including those the type uses.
     const fill = value => Object.fromEntries(Array.from({ length: 250 }, (_, i) => [i + 1, value]));
@@ -91,6 +109,7 @@ describe('every device type', () => {
     test.each([...types.map(type => [type, '']), ...withOwnLogLines])('%s %s', (type, manufacturer) => {
         jest.useFakeTimers();
         jest.spyOn(https, 'get').mockImplementation(() => { throw new Error(`Invalid URL: ${PICTURE_URL}`); });
+        jest.spyOn(fs, 'readFileSync').mockReturnValue('{"off": "QUJD", "cool": {"24": "QUJD"}}');
         const { log, lines } = makeLog();
         const api = { hap, on: jest.fn(), user: { storagePath: () => '/tmp' } };
         const platform = new TuyaLan(log, { devices: [] }, api);
@@ -98,7 +117,7 @@ describe('every device type', () => {
         platform._updateAccessoryInformation = jest.fn();
         const device = Object.assign(new EventEmitter(), {
             context: {
-                id: DEVICE_ID, name: 'Device', UUID: 'uuid', type, key: LOCAL_KEY, manufacturer,
+                id: DEVICE_ID, name: 'Device', UUID: 'uuid', type, key: LOCAL_KEY, manufacturer, irCodesFile: 'ac.json',
                 outlets: [{ name: 'One', dp: 1 }], valves: [{ name: 'One', dp: 1 }], showAirQuality: true, syncBrightnessToWled: PUBLIC_IP
             },
             state: fill(PRIVATE.pictureUrlBase64),
@@ -110,9 +129,11 @@ describe('every device type', () => {
         device.emit('connect');
         [PRIVATE.pictureUrlBase64, PICTURE_URL].forEach(value => {
             device.state = fill(value);
-            try { device.emit('change', device.state, device.state); } catch (_) { /* only the log matters */ }
+            device.emit('change', device.state, device.state);
         });
 
+        expect(lines.filter(line => line.includes('could not be set up'))).toEqual([]);
+        expect(lines.some(line => line.startsWith('Ready to handle Device'))).toBe(true);
         expectPrivate(lines);
     });
 
@@ -244,9 +265,13 @@ describe('the Tuya Cloud', () => {
         countryCode: '48', region: 'eu', log, logHttp: true
     });
 
-    // `reply` gets the path and returns the raw response body, or throws.
+    // `reply` gets the path and returns the raw response body, or throws. Returns
+    // the signatures of the requests, as they are made.
     function mockCloud(reply) {
+        const signatures = [];
+        jest.spyOn(crypto, 'randomUUID').mockReturnValue('nonce');
         jest.spyOn(https, 'request').mockImplementation((options, onResponse) => {
+            signatures.push(options.headers.sign);
             const request = Object.assign(new EventEmitter(), { setTimeout: jest.fn(), write: jest.fn() });
             request.end = () => process.nextTick(() => {
                 let body;
@@ -258,13 +283,14 @@ describe('the Tuya Cloud', () => {
             });
             return request;
         });
+        return signatures;
     }
     const succeed = path => JSON.stringify({ success: true, t: 1, tid: 'trace', result: RESULTS[path.split('/').pop()] ?? true });
 
     test('every request the plugin makes, with debug.logCloudHttp', async () => {
         const { log, lines } = makeLog();
         const api = makeApi(log);
-        mockCloud(succeed);
+        const signatures = mockCloud(succeed);
 
         await api.getDeviceInfo(DEVICE_ID);
         await api.getShadowProperties(DEVICE_ID);
@@ -279,12 +305,14 @@ describe('the Tuya Cloud', () => {
         expect(lines[1]).toContain('"online":true');
         expect(lines[2]).toContain('{"code":"switch_1","dp_id":1,"value":true}');
         expect(lines[6]).toContain('switch_1');
-        expectPrivate(lines);
+        expect(signatures).toHaveLength(7);
+        expectPrivate(lines, signatures);
     });
 
     test.each([
         ['an error that names the public IP address', () => JSON.stringify({ success: false, code: 1114, msg: `your ip(${PUBLIC_IP}) don't have access to this API` })],
         ['a response that was cut off', path => succeed(path).slice(0, -4)],
+        ['an error that repeats the account name', () => JSON.stringify({ success: false, code: 1013, msg: `user ${PRIVATE.account} not found` })],
         ['a web page', () => `<html><title>403 Forbidden</title>Your IP: ${PUBLIC_IP}, ${PRIVATE.account}</html>`],
         ['a connection error', () => { throw Object.assign(new Error(`connect ETIMEDOUT ${PUBLIC_IP}:443`), { code: 'ETIMEDOUT' }); }]
     ])('%s', async (_, reply) => {
