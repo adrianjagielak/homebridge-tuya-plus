@@ -273,6 +273,8 @@ Multi-gang wall switches and light controllers (e.g. 2-gang on/off switches) who
 }
 ```
 
+Coming from `homebridge-tuya-community`? Its `CustomMultiLight` config works here as is: `lights` is accepted as another name for `outlets`. For its `MultiLight` type, use `CustomMultiLight` and list each channel instead of setting `lightCount`. All channels belong to one HomeKit accessory here, so you'll need to set up rooms and automations for those lights again.
+
 ### Air Conditioners
 These devices have cooling and/or heating capabilities; they could also have _dry_, _fan_, or others modes but HomeKit's definition doesn't facilitate modes other than _heat_, _cool_, and _auto_. By default, _heat_, _cool_ and _auto_ modes are enabled; to let the plugin know that a device doesn't have heating, cooling or auto capabilities, add an additional parameter named `noHeat`, `noCool` or `noAuto` and set it to `true`.
 
