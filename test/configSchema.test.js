@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const { join } = require('path');
+const { CLASS_DEF } = require('../index');
 
 const ROOT = join(__dirname, '..');
 const rawSchema = fs.readFileSync(join(ROOT, 'config.schema.json'), 'utf8');
@@ -42,7 +43,6 @@ const deviceOptions = configSchema.schema.properties.devices.items.properties;
 const accessorySources = fs.readdirSync(join(ROOT, 'lib'))
   .map(file => fs.readFileSync(join(ROOT, 'lib', file), 'utf8'))
   .join('\n');
-const classDef = fs.readFileSync(join(ROOT, 'index.js'), 'utf8').match(/const CLASS_DEF = \{([^}]*)\}/)[1];
 
 const matches = (text, pattern) => [...new Set([...text.matchAll(pattern)].map(match => match[1]))];
 
@@ -64,7 +64,7 @@ describe('config.schema.json device options', () => {
 
   test('offers every device type, and only existing ones', () => {
     const offered = deviceOptions.type.oneOf.map(option => option.enum[0].toLowerCase()).filter(type => type !== 'null');
-    const supported = matches(classDef, /(\w+):/g).filter(type => !UNDOCUMENTED_TYPES.includes(type));
+    const supported = Object.keys(CLASS_DEF).filter(type => !UNDOCUMENTED_TYPES.includes(type));
     expect(offered.sort()).toEqual(supported.sort());
   });
 
@@ -84,8 +84,7 @@ describe('config.schema.json device options', () => {
     expect(functionBody).toBe(deviceCondition(`['${shownFor.join("', '")}'].includes(model.devices[arrayIndices].type)`));
 
     const types = deviceOptions.type.oneOf.map(option => option.enum[0]);
-    const withGangs = types.filter(type => fs.existsSync(join(ROOT, 'lib', `${type}Accessory.js`))
-      && require(`../lib/${type}Accessory`).getGangs);
+    const withGangs = types.filter(type => CLASS_DEF[type.toLowerCase()]?.getGangs);
     expect(withGangs).toContain('MultiLight');
     expect(shownFor.sort()).toEqual(withGangs.filter(type => type !== 'MultiLight').sort());
   });
