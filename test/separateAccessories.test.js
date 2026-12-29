@@ -94,7 +94,7 @@ function start(configs, cached = [], state = { 1: true, 2: false, 3: true }) {
     cached.forEach(accessory => platform.configureAccessory(accessory));
 
     const devices = configs.map(config => Object.assign(new EventEmitter(), {
-        context: { ...config, UUID: 'uuid:homebridge-tuya:' + config.id },
+        context: { ...config, id: config.id.trim(), UUID: 'uuid:homebridge-tuya:' + config.id.trim() }, // like discoverDevices()
         state: { ...state },
         connected: true,
         update: jest.fn(() => true),
@@ -273,6 +273,22 @@ describe('changing the settings', () => {
         expect(second.accessories).toEqual(cached);
         expect(second.api.registerPlatformAccessories).not.toHaveBeenCalled();
         expect(second.api.unregisterPlatformAccessories).not.toHaveBeenCalled();
+    });
+
+    test.each([
+        ['separate gangs', { separateAccessories: true }],
+        ['MultiLight', { type: 'MultiLight', lightCount: 2 }],
+        ['separate gangs that are misconfigured', { separateAccessories: true }, { type: 'CustomMultiOutlet', outlets: [] }],
+    ])('spaces around the device id keep the accessories of %s', (_, options, mistake = {}) => {
+        const { accessories } = start([makeConfig(options)]);
+        const cached = [...accessories];
+        expect(cached).toHaveLength(2);
+        [' ' + ID, ID + ' '].forEach(id => {
+            const restarted = start([makeConfig({ ...options, ...mistake, id })], cached);
+            expect(restarted.accessories).toEqual(cached);
+            expect(restarted.api.registerPlatformAccessories).not.toHaveBeenCalled();
+            expect(restarted.api.unregisterPlatformAccessories).not.toHaveBeenCalled();
+        });
     });
 
     test('turning the option on and off replaces the accessories and leaves none behind', () => {

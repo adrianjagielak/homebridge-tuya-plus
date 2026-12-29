@@ -226,8 +226,11 @@ class TuyaLan {
     const seenUUIDs = new Set(); // discoverDevices() ignores duplicates as well
 
     this.config.devices.forEach((device) => {
+      // Trimmed like in discoverDevices(), or a space pasted along with the ID
+      // would get the device's accessories removed on every restart.
+      const deviceId = ('' + device.id).trim();
       const deviceUUID = UUID.generate(
-        UUID_SEED + (device.fake ? ':fake:' : ':') + device.id,
+        UUID_SEED + (device.fake ? ':fake:' : ':') + deviceId,
       );
       if (seenUUIDs.has(deviceUUID)) return;
       seenUUIDs.add(deviceUUID);
