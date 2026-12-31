@@ -139,6 +139,7 @@ function makeMockService(uuid = 'test-uuid') {
         characteristics: [],
         getCharacteristic: jest.fn().mockReturnValue(char),
         addCharacteristic: jest.fn().mockReturnValue(char),
+        addOptionalCharacteristic: jest.fn(),
         removeCharacteristic: jest.fn(),
         updateCharacteristic: jest.fn(),
         setPrimaryService: jest.fn(),

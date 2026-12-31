@@ -565,3 +565,403 @@ describe('SimpleFanLightAccessory brightness conversion', () => {
         }
     });
 });
+
+// ---------------------------------------------------------------------------
+// Default fanCurrentSpeed tracking & ignored legacy dpColorTemperature key
+// ---------------------------------------------------------------------------
+describe('SimpleFanLightAccessory — default speed memory and dpColorTemp', () => {
+    test('restores the speed set in HomeKit after the fan is turned off by the device', () => {
+        const initialState = { '60': false, '62': '1' };
+        const { instance, device } = makeInstance(SimpleFanLightAccessory, initialState, { type: 'FanLight' });
+        instance._registerCharacteristics(initialState);
+        const onChange = device.on.mock.calls.find(c => c[0] === 'change')[1];
+
+        // 1. Speed set in HomeKit (83% -> speed 5 of 6)
+        instance.setSpeed(83);
+        expect(device.update).toHaveBeenCalledWith({ '60': true, '62': '5' });
+
+        // 2. Fan turned off externally (remote / Tuya app)
+        device.state['60'] = false;
+        device.state['62'] = '5';
+        onChange({ '60': false }, device.state);
+
+        // 3. Turning back on in HomeKit with default options restores speed 5, not fanDefaultSpeed (1)
+        device.update.mockClear();
+        instance.setFanOn(true);
+        expect(device.update).toHaveBeenCalledWith({ '60': true, '62': '5' });
+    });
+
+    test('ignores legacy dpColorTemperature so stale schema values stay unused', () => {
+        const { instance } = makeInstance(SimpleFanLightAccessory, {}, { type: 'FanLight', dpColorTemperature: 19 });
+        instance._registerCharacteristics({});
+        expect(instance.dpColorTemp).toBe('23');
+    });
+});
+
+// ---------------------------------------------------------------------------
+// Discrete brightness steps (e.g. Ventair Skyfan DC DP 16: 1..5 -> 20%..100%)
+// ---------------------------------------------------------------------------
+describe('SimpleFanLightAccessory — discrete brightnessSteps', () => {
+    function makeSteppedLight(state = {}, context = {}) {
+        const result = makeInstance(SimpleFanLightAccessory, state, {
+            type: 'FanLight',
+            dpLightOn: 15,
+            dpBrightness: 16,
+            brightnessSteps: 5,
+            useStrings: false,
+            ...context
+        });
+        result.instance._registerCharacteristics(state);
+        return result;
+    }
+
+    test('maps levels 1..5 cleanly to 20%..100% and back', () => {
+        const { instance } = makeSteppedLight({ '15': true, '16': 1 });
+        expect(instance.convertBrightnessFromTuyaToHomeKit(1)).toBe(20);
+        expect(instance.convertBrightnessFromTuyaToHomeKit(2)).toBe(40);
+        expect(instance.convertBrightnessFromTuyaToHomeKit(3)).toBe(60);
+        expect(instance.convertBrightnessFromTuyaToHomeKit(4)).toBe(80);
+        expect(instance.convertBrightnessFromTuyaToHomeKit(5)).toBe(100);
+
+        expect(instance.convertBrightnessFromHomeKitToTuya(20)).toBe(1);
+        expect(instance.convertBrightnessFromHomeKitToTuya(40)).toBe(2);
+        expect(instance.convertBrightnessFromHomeKitToTuya(60)).toBe(3);
+        expect(instance.convertBrightnessFromHomeKitToTuya(80)).toBe(4);
+        expect(instance.convertBrightnessFromHomeKitToTuya(100)).toBe(5);
+    });
+
+    test('setBrightness writes integer step and turns light off at 0%', () => {
+        const { instance, device } = makeSteppedLight({ '15': true, '16': 1 });
+
+        instance.setBrightness(60);
+        expect(device.update).toHaveBeenCalledWith({ '16': 3 });
+
+        device.update.mockClear();
+        instance.setBrightness(0);
+        expect(device.update).toHaveBeenCalledWith({ '15': false });
+    });
+
+    test.each([
+        [2, 50],
+        [4, 25],
+        [5, 20],
+        [10, 10],
+        [3, 1],
+        [6, 1],
+        [7, 1],
+    ])('uses an integer minStep (%i steps -> minStep %i)', (brightnessSteps, expectedStep) => {
+        const { makeMockCharacteristic, makeMockService } = require('./support/mocks');
+        const { instance, accessory } = makeInstance(SimpleFanLightAccessory, {}, {
+            type: 'FanLight',
+            brightnessSteps,
+        });
+        const lightSvc = makeMockService(HAP.Service.Lightbulb.UUID);
+        const brightnessChar = makeMockCharacteristic();
+        lightSvc.getCharacteristic = jest.fn().mockImplementation(c =>
+            c === HAP.Characteristic.Brightness ? brightnessChar : makeMockCharacteristic()
+        );
+        accessory.getService = jest.fn().mockImplementation(svc =>
+            svc === HAP.Service.Lightbulb ? lightSvc : accessory._mockService
+        );
+
+        instance._registerCharacteristics({});
+
+        expect(brightnessChar.setProps).toHaveBeenCalledWith({
+            minValue: 0,
+            maxValue: 100,
+            minStep: expectedStep,
+        });
+    });
+});
+
+// ---------------------------------------------------------------------------
+// Discrete enum colour temperature (e.g. Ventair Skyfan DC DP 19)
+// ---------------------------------------------------------------------------
+describe('SimpleFanLightAccessory — enum colorTempValues', () => {
+    function makeEnumCct(state = {}, context = {}) {
+        const result = makeInstance(SimpleFanLightAccessory, state, {
+            type: 'FanLight',
+            dpColorTemp: 19,
+            colorTempValues: ['Warmwhite', 'Naturalwhite', 'Coolwhite'],
+            useStrings: false,
+            ...context
+        });
+        result.instance._registerCharacteristics(state);
+        return result;
+    }
+
+    test('maps enum strings to warm/neutral/cool mireds and back', () => {
+        const { instance } = makeEnumCct({ '19': 'Naturalwhite' });
+
+        expect(instance.convertColorTempFromTuyaToHomeKit('Warmwhite')).toBe(370);
+        expect(instance.convertColorTempFromTuyaToHomeKit('Naturalwhite')).toBe(262);
+        expect(instance.convertColorTempFromTuyaToHomeKit('Coolwhite')).toBe(154);
+
+        expect(instance.convertColorTempFromHomeKitToTuya(370)).toBe('Warmwhite');
+        expect(instance.convertColorTempFromHomeKitToTuya(333)).toBe('Warmwhite');
+        expect(instance.convertColorTempFromHomeKitToTuya(262)).toBe('Naturalwhite');
+        expect(instance.convertColorTempFromHomeKitToTuya(154)).toBe('Coolwhite');
+        expect(instance.convertColorTempFromHomeKitToTuya(180)).toBe('Coolwhite');
+    });
+
+    test('accepts comma-separated string config and writes enum directly', () => {
+        const { instance, device } = makeEnumCct(
+            { '19': 'Naturalwhite' },
+            { colorTempValues: 'Warmwhite, Naturalwhite, Coolwhite' }
+        );
+
+        instance.setColorTemp(370);
+        expect(device.update).toHaveBeenCalledWith({ '19': 'Warmwhite' });
+
+        device.state['19'] = 'Warmwhite';
+        instance.setColorTemp(154);
+        expect(device.update).toHaveBeenCalledWith({ '19': 'Coolwhite' });
+    });
+
+    test('handles unknown or case-variant Tuya values safely', () => {
+        const { instance } = makeEnumCct({ '19': 'warmwhite' });
+        expect(instance.convertColorTempFromTuyaToHomeKit('warmwhite')).toBe(370);
+        expect(instance.convertColorTempFromTuyaToHomeKit('unexpected')).toBe(262);
+    });
+});
+
+// ---------------------------------------------------------------------------
+// useMultiState: false — independent power and speed writes (no slider race)
+// ---------------------------------------------------------------------------
+describe('SimpleFanLightAccessory — useMultiState: false', () => {
+    function makeIndependentFan(state = {}, context = {}) {
+        const result = makeInstance(SimpleFanLightAccessory, state, {
+            type: 'FanLight',
+            dpFanOn: 1,
+            dpRotationSpeed: 3,
+            dpFanMode: 2,
+            maxSpeed: 5,
+            useStrings: false,
+            useMultiState: false,
+            ...context
+        });
+        result.instance._registerCharacteristics(state);
+        return result;
+    }
+
+    test('setFanOn(true) only writes the power DP without resetting speed', () => {
+        const { instance, device } = makeIndependentFan({ '1': false, '2': 'Normal', '3': 4 });
+
+        instance.setFanOn(true);
+
+        expect(device.update).toHaveBeenCalledTimes(1);
+        expect(device.update).toHaveBeenCalledWith({ '1': true });
+    });
+
+    test('setSpeed(0) turns the fan off without touching the speed DP', () => {
+        const { instance, device } = makeIndependentFan({ '1': true, '2': 'Normal', '3': 4 });
+
+        instance.setSpeed(0);
+
+        expect(device.update).toHaveBeenCalledTimes(1);
+        expect(device.update).toHaveBeenCalledWith({ '1': false });
+    });
+
+    test('setSpeed(>0) wakes fan if off and returns to Normal from ECO/Sleep', () => {
+        const { instance, device } = makeIndependentFan({ '1': false, '2': 'Sleep', '3': 2 });
+
+        instance.setSpeed(80); // speed 4
+
+        expect(payloads(device)).toEqual([
+            { '1': true },
+            { '2': 'Normal' },
+            { '3': 4 }
+        ]);
+    });
+
+    test('setSpeed(>0) while running in Normal only writes the speed DP', () => {
+        const { instance, device } = makeIndependentFan({ '1': true, '2': 'Normal', '3': 2 });
+
+        instance.setSpeed(100); // speed 5
+
+        expect(payloads(device)).toEqual([{ '3': 5 }]);
+    });
+});
+
+// ---------------------------------------------------------------------------
+// Fan mode switches (e.g. Ventair Skyfan DC DP 2: Normal / ECO / Sleep)
+// ---------------------------------------------------------------------------
+describe('SimpleFanLightAccessory — fan mode switches (dpFanMode)', () => {
+    function makeModeFan(state = {}, context = {}) {
+        const result = makeInstance(SimpleFanLightAccessory, state, {
+            type: 'FanLight',
+            dpFanOn: 1,
+            dpFanMode: 2,
+            dpRotationSpeed: 3,
+            maxSpeed: 5,
+            useStrings: false,
+            useMultiState: false,
+            ...context
+        });
+        result.instance._registerCharacteristics(state);
+        return result;
+    }
+
+    test('mode switches read false when the fan is off even if DP 2 persists Sleep', () => {
+        const { instance } = makeModeFan({ '1': false, '2': 'Sleep', '3': 3 });
+        expect(instance.getFanMode('Sleep')).toBe(false);
+        expect(instance.getFanMode('ECO')).toBe(false);
+
+        instance.device.state['1'] = true;
+        expect(instance.getFanMode('Sleep')).toBe(true);
+        expect(instance.getFanMode('ECO')).toBe(false);
+    });
+
+    test('turning on a mode switch wakes the fan if off and sets DP 2', () => {
+        const { instance, device } = makeModeFan({ '1': false, '2': 'Normal', '3': 3 });
+
+        instance.setFanMode('ECO', true);
+
+        expect(payloads(device)).toEqual([{ '1': true }, { '2': 'ECO' }]);
+    });
+
+    test('turning off the active mode reverts to Normal, but turning off an inactive mode is a no-op', () => {
+        const { instance, device } = makeModeFan({ '1': true, '2': 'Sleep', '3': 3 });
+
+        instance.setFanMode('ECO', false);
+        expect(device.update).not.toHaveBeenCalled();
+
+        instance.setFanMode('Sleep', false);
+        expect(device.update).toHaveBeenCalledWith({ '2': 'Normal' });
+    });
+
+    test('turning off an inactive mode rejects with No Response when disconnected', () => {
+        const { instance, device } = makeModeFan({ '1': true, '2': 'Sleep', '3': 3 });
+        device.connected = false;
+        expect(() => instance.setFanMode('ECO', false)).toThrow(HAP.HapStatusError);
+    });
+
+    test('registers mode switch services and cleans up stale ones', () => {
+        const { instance, accessory } = makeInstance(SimpleFanLightAccessory, {}, {
+            type: 'FanLight',
+            name: 'Skyfan DC',
+            dpFanMode: 2,
+            fanModes: ['ECO', 'Sleep']
+        });
+        const baseService = accessory._mockService;
+        accessory.getService = jest.fn().mockImplementation(svc =>
+            svc === HAP.Service.ServiceLabel ? null : baseService
+        );
+        const staleService = { UUID: HAP.Service.Switch.UUID, subtype: 'mode-old' };
+        accessory.services = [staleService];
+
+        instance._registerCharacteristics({});
+
+        expect(accessory.removeService).toHaveBeenCalledWith(staleService);
+        expect(accessory.addService).toHaveBeenCalledWith(HAP.Service.Switch, 'Skyfan DC ECO Mode', 'mode-eco');
+        expect(accessory.addService).toHaveBeenCalledWith(HAP.Service.Switch, 'Skyfan DC Sleep Mode', 'mode-sleep');
+        expect(accessory.addService).toHaveBeenCalledWith(HAP.Service.ServiceLabel, 'Skyfan DC');
+    });
+});
+
+// ---------------------------------------------------------------------------
+// End-to-end Ventair Skyfan DC (decomin-3 ceilingfan) change-event sync test
+// ---------------------------------------------------------------------------
+describe('SimpleFanLightAccessory — Skyfan DC live state updates', () => {
+    test('syncs fan, speed, direction, mode, light, stepped brightness, and enum CCT on device change', () => {
+        const { makeMockService, makeMockCharacteristic } = require('./support/mocks');
+        const initialState = {
+            '1': false, '2': 'Normal', '3': 1, '8': 'forward',
+            '15': false, '16': 1, '19': 'Warmwhite'
+        };
+        const { instance, accessory, device } = makeInstance(SimpleFanLightAccessory, initialState, {
+            type: 'FanLight',
+            name: 'Skyfan DC',
+            dpFanOn: 1,
+            dpFanMode: 2,
+            dpRotationSpeed: 3,
+            dpFanDirection: 8,
+            dpLightOn: 15,
+            dpBrightness: 16,
+            dpColorTemp: 19,
+            maxSpeed: 5,
+            brightnessSteps: 5,
+            colorTempValues: ['Warmwhite', 'Naturalwhite', 'Coolwhite'],
+            fanModes: ['ECO', 'Sleep'],
+            useStrings: false,
+            useMultiState: false
+        });
+
+        const servicesByKey = new Map();
+        const getOrCreate = (key) => {
+            if (!servicesByKey.has(key)) {
+                const svc = makeMockService(key);
+                const chars = new Map();
+                svc.getCharacteristic = jest.fn().mockImplementation((c) => {
+                    const id = c.UUID || String(c);
+                    if (!chars.has(id)) {
+                        chars.set(id, makeMockCharacteristic());
+                    }
+                    return chars.get(id);
+                });
+                servicesByKey.set(key, svc);
+            }
+            return servicesByKey.get(key);
+        };
+        accessory.getService = jest.fn().mockImplementation((svcType) => getOrCreate(svcType.UUID));
+        accessory.addService = jest.fn().mockImplementation((svcType, _name, subtype) => getOrCreate(svcType.UUID + ':' + subtype));
+        accessory.getServiceById = jest.fn().mockImplementation((svcType, subtype) => servicesByKey.get(svcType.UUID + ':' + subtype) || null);
+
+        instance._registerCharacteristics(initialState);
+
+        const changeCall = device.on.mock.calls.find(c => c[0] === 'change');
+        expect(changeCall).not.toBe(undefined);
+        const onChange = changeCall[1];
+
+        const nextState = {
+            '1': true, '2': 'Sleep', '3': 4, '8': 'reverse',
+            '15': true, '16': 3, '19': 'Coolwhite'
+        };
+        onChange(nextState, nextState);
+
+        const fanSvc = getOrCreate(HAP.Service.Fan.UUID);
+        const lightSvc = getOrCreate(HAP.Service.Lightbulb.UUID);
+        const sleepSvc = getOrCreate(HAP.Service.Switch.UUID + ':mode-sleep');
+        const ecoSvc = getOrCreate(HAP.Service.Switch.UUID + ':mode-eco');
+
+        expect(fanSvc.getCharacteristic(HAP.Characteristic.On).value).toBe(true);
+        expect(fanSvc.getCharacteristic(HAP.Characteristic.RotationSpeed).value).toBe(80);
+        expect(fanSvc.getCharacteristic(HAP.Characteristic.RotationDirection).value).toBe(HAP.Characteristic.RotationDirection.COUNTER_CLOCKWISE);
+        expect(lightSvc.getCharacteristic(HAP.Characteristic.On).value).toBe(true);
+        expect(lightSvc.getCharacteristic(HAP.Characteristic.Brightness).value).toBe(60);
+        expect(lightSvc.getCharacteristic(HAP.Characteristic.ColorTemperature).value).toBe(154);
+        expect(sleepSvc.getCharacteristic(HAP.Characteristic.On).value).toBe(true);
+        expect(ecoSvc.getCharacteristic(HAP.Characteristic.On).value).toBe(false);
+
+        expect(ecoSvc.addOptionalCharacteristic).toHaveBeenCalledWith(HAP.Characteristic.ServiceLabelIndex);
+        expect(ecoSvc.addOptionalCharacteristic).toHaveBeenCalledWith(HAP.Characteristic.ConfiguredName);
+        expect(sleepSvc.addOptionalCharacteristic).toHaveBeenCalledWith(HAP.Characteristic.ServiceLabelIndex);
+        expect(sleepSvc.addOptionalCharacteristic).toHaveBeenCalledWith(HAP.Characteristic.ConfiguredName);
+        expect(ecoSvc.getCharacteristic(HAP.Characteristic.ConfiguredName).value).toBe('ECO Mode');
+        expect(sleepSvc.getCharacteristic(HAP.Characteristic.ConfiguredName).value).toBe('Sleep Mode');
+        expect(ecoSvc.getCharacteristic(HAP.Characteristic.ServiceLabelIndex).value).toBe(1);
+        expect(sleepSvc.getCharacteristic(HAP.Characteristic.ServiceLabelIndex).value).toBe(2);
+
+        const offState = { ...nextState, '1': false };
+        onChange({ '1': false }, offState);
+        expect(sleepSvc.getCharacteristic(HAP.Characteristic.On).value).toBe(false);
+    });
+
+    test('reconciles and persists removal of stale mode switches on cached accessory startup', () => {
+        const { makeMockPlatform, makeMockAccessory, makeMockDevice } = require('./support/mocks');
+        const platform = makeMockPlatform();
+        platform.api.updatePlatformAccessories = jest.fn();
+        const accessory = makeMockAccessory();
+        const staleMode = { UUID: HAP.Service.Switch.UUID, subtype: 'mode-sleep' };
+        accessory.services = [staleMode];
+        const device = makeMockDevice({}, {
+            type: 'FanLight',
+            name: 'Skyfan DC'
+        });
+
+        new SimpleFanLightAccessory(platform, accessory, device, false);
+
+        expect(accessory.removeService).toHaveBeenCalledWith(staleMode);
+        expect(platform.api.updatePlatformAccessories).toHaveBeenCalledWith([accessory]);
+    });
+});

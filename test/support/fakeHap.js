@@ -233,6 +233,7 @@ class FakeService {
         if (!characteristic) this.characteristics.push(characteristic = new FakeCharacteristic(type));
         return characteristic;
     }
+    addOptionalCharacteristic() {}
     removeCharacteristic(characteristic) { this.characteristics.splice(this.characteristics.indexOf(characteristic), 1); }
     setCharacteristic(type, value) { this.getCharacteristic(type).setValue(value); return this; }
     updateCharacteristic(type, value) { this.getCharacteristic(type).updateValue(value); return this; }

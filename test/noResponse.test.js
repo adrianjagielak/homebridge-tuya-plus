@@ -55,6 +55,13 @@ const DEVICES = [
     ['Switch', { switchCount: 2 }, { 1: true, 2: false }],
     ['Fan', { dpCurrentTemperature: 7, dpSwing: 8, dpSwingVertical: 9 }, { 1: true, 2: 'forward', 3: '1', 7: 22, 8: true, 9: false }],
     ['FanLight', {}, FAN_LIGHT],
+    ['FanLight', {
+        dpFanOn: 1, dpFanMode: 2, dpRotationSpeed: 3, dpFanDirection: 8,
+        dpLightOn: 15, dpBrightness: 16, dpColorTemp: 19,
+        maxSpeed: 5, brightnessSteps: 5,
+        colorTempValues: ['Warmwhite', 'Naturalwhite', 'Coolwhite'],
+        useStrings: false, useMultiState: false,
+    }, { 1: true, 2: 'Normal', 3: 3, 8: 'forward', 15: true, 16: 3, 19: 'Naturalwhite' }],
     ['WaterValve', {}, { 1: false }],
     ['WaterValve', { noTimer: true }, { 1: false }],
     ['WaterValve', { dpCountdown: 11 }, { 1: false, 11: 0 }],
