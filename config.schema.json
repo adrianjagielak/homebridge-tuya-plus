@@ -711,9 +711,11 @@
             },
             "colorTempValues": {
               "title": "Discrete colour temperature values (warmest to coolest)",
-              "description": "Optional. Comma-separated enum values (or JSON array) ordered warmest to coolest for fans whose colour-temperature DP is an enum rather than numeric (e.g. Warmwhite,Naturalwhite,Coolwhite).",
-              "type": ["string", "array"],
-              "placeholder": "Warmwhite,Naturalwhite,Coolwhite",
+              "description": "Optional. Ordered enum values from warmest to coolest for fans whose colour-temperature DP is an enum rather than numeric, e.g. [\"Warmwhite\", \"Naturalwhite\", \"Coolwhite\"].",
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['FanLight'].includes(model.devices[arrayIndices].type);"
               }
@@ -1366,9 +1368,11 @@
             },
             "fanModes": {
               "title": "Fan mode switches",
-              "description": "Comma-separated list (or JSON array) of mode DP values to expose as switches (e.g. ECO,Sleep). Defaults to ECO,Sleep.",
-              "type": ["string", "array"],
-              "placeholder": "ECO,Sleep",
+              "description": "Mode DP values to expose as switches, e.g. [\"ECO\", \"Sleep\"]. Defaults to [\"ECO\", \"Sleep\"].",
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['FanLight'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].dpFanMode;"
               }

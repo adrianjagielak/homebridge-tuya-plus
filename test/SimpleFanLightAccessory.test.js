@@ -567,21 +567,34 @@ describe('SimpleFanLightAccessory brightness conversion', () => {
 });
 
 // ---------------------------------------------------------------------------
-// dpColorTemperature legacy alias
+// Default fanCurrentSpeed tracking & ignored legacy dpColorTemperature key
 // ---------------------------------------------------------------------------
-describe('SimpleFanLightAccessory — dpColorTemperature alias', () => {
-    test('honours dpColorTemperature when dpColorTemp is unset', () => {
-        const { instance } = makeInstance(SimpleFanLightAccessory, {}, { type: 'FanLight', dpColorTemperature: 19 });
-        instance._registerCharacteristics({});
-        expect(instance.dpColorTemp).toBe('19');
+describe('SimpleFanLightAccessory — default speed memory and dpColorTemp', () => {
+    test('restores the speed set in HomeKit after the fan is turned off by the device', () => {
+        const initialState = { '60': false, '62': '1' };
+        const { instance, device } = makeInstance(SimpleFanLightAccessory, initialState, { type: 'FanLight' });
+        instance._registerCharacteristics(initialState);
+        const onChange = device.on.mock.calls.find(c => c[0] === 'change')[1];
+
+        // 1. Speed set in HomeKit (83% -> speed 5 of 6)
+        instance.setSpeed(83);
+        expect(device.update).toHaveBeenCalledWith({ '60': true, '62': '5' });
+
+        // 2. Fan turned off externally (remote / Tuya app)
+        device.state['60'] = false;
+        device.state['62'] = '5';
+        onChange({ '60': false }, device.state);
+
+        // 3. Turning back on in HomeKit with default options restores speed 5, not fanDefaultSpeed (1)
+        device.update.mockClear();
+        instance.setFanOn(true);
+        expect(device.update).toHaveBeenCalledWith({ '60': true, '62': '5' });
     });
 
-    test('dpColorTemp takes precedence over dpColorTemperature', () => {
-        const { instance } = makeInstance(SimpleFanLightAccessory, {}, {
-            type: 'FanLight', dpColorTemp: 17, dpColorTemperature: 19
-        });
+    test('ignores legacy dpColorTemperature so stale schema values stay unused', () => {
+        const { instance } = makeInstance(SimpleFanLightAccessory, {}, { type: 'FanLight', dpColorTemperature: 19 });
         instance._registerCharacteristics({});
-        expect(instance.dpColorTemp).toBe('17');
+        expect(instance.dpColorTemp).toBe('23');
     });
 });
 
@@ -626,6 +639,38 @@ describe('SimpleFanLightAccessory — discrete brightnessSteps', () => {
         device.update.mockClear();
         instance.setBrightness(0);
         expect(device.update).toHaveBeenCalledWith({ '15': false });
+    });
+
+    test.each([
+        [2, 50],
+        [4, 25],
+        [5, 20],
+        [10, 10],
+        [3, 1],
+        [6, 1],
+        [7, 1],
+    ])('uses an integer minStep (%i steps -> minStep %i)', (brightnessSteps, expectedStep) => {
+        const { makeMockCharacteristic, makeMockService } = require('./support/mocks');
+        const { instance, accessory } = makeInstance(SimpleFanLightAccessory, {}, {
+            type: 'FanLight',
+            brightnessSteps,
+        });
+        const lightSvc = makeMockService(HAP.Service.Lightbulb.UUID);
+        const brightnessChar = makeMockCharacteristic();
+        lightSvc.getCharacteristic = jest.fn().mockImplementation(c =>
+            c === HAP.Characteristic.Brightness ? brightnessChar : makeMockCharacteristic()
+        );
+        accessory.getService = jest.fn().mockImplementation(svc =>
+            svc === HAP.Service.Lightbulb ? lightSvc : accessory._mockService
+        );
+
+        instance._registerCharacteristics({});
+
+        expect(brightnessChar.setProps).toHaveBeenCalledWith({
+            minValue: 0,
+            maxValue: 100,
+            minStep: expectedStep,
+        });
     });
 });
 
@@ -888,6 +933,10 @@ describe('SimpleFanLightAccessory — Skyfan DC live state updates', () => {
         expect(sleepSvc.getCharacteristic(HAP.Characteristic.On).value).toBe(true);
         expect(ecoSvc.getCharacteristic(HAP.Characteristic.On).value).toBe(false);
 
+        expect(ecoSvc.addOptionalCharacteristic).toHaveBeenCalledWith(HAP.Characteristic.ServiceLabelIndex);
+        expect(ecoSvc.addOptionalCharacteristic).toHaveBeenCalledWith(HAP.Characteristic.ConfiguredName);
+        expect(sleepSvc.addOptionalCharacteristic).toHaveBeenCalledWith(HAP.Characteristic.ServiceLabelIndex);
+        expect(sleepSvc.addOptionalCharacteristic).toHaveBeenCalledWith(HAP.Characteristic.ConfiguredName);
         expect(ecoSvc.getCharacteristic(HAP.Characteristic.ConfiguredName).value).toBe('ECO Mode');
         expect(sleepSvc.getCharacteristic(HAP.Characteristic.ConfiguredName).value).toBe('Sleep Mode');
         expect(ecoSvc.getCharacteristic(HAP.Characteristic.ServiceLabelIndex).value).toBe(1);
