@@ -684,6 +684,16 @@
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['FanLight'].includes(model.devices[arrayIndices].type);"
               }
             },
+            "brightnessSteps": {
+              "title": "Discrete brightness steps",
+              "description": "Optional. Set for lights whose brightness DP uses discrete levels 1..N (e.g. 5 on Ventair Skyfan DC, mapping 1..5 to 20%..100%). Leave empty for continuous brightnessMin..brightnessMax dimming.",
+              "type": "integer",
+              "minimum": 2,
+              "placeholder": "5",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['FanLight'].includes(model.devices[arrayIndices].type);"
+              }
+            },
             "scaleWhiteColor": {
               "type": "integer",
               "placeholder": "255",
@@ -695,6 +705,15 @@
               "title": "Invert Colour Temperature",
               "type": "boolean",
               "description": "Enable if the colour-temperature DP runs cool-to-warm (0 = coolest) instead of Tuya's usual warm-to-cool.",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['FanLight'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "colorTempValues": {
+              "title": "Discrete colour temperature values (warmest to coolest)",
+              "description": "Optional. Comma-separated enum values (or JSON array) ordered warmest to coolest for fans whose colour-temperature DP is an enum rather than numeric (e.g. Warmwhite,Naturalwhite,Coolwhite).",
+              "type": ["string", "array"],
+              "placeholder": "Warmwhite,Naturalwhite,Coolwhite",
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['FanLight'].includes(model.devices[arrayIndices].type);"
               }
@@ -1214,7 +1233,7 @@
               "type": "boolean",
               "placeholder": false,
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Fan'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Fan', 'FanLight'].includes(model.devices[arrayIndices].type);"
               }
             },
             "directionUseBool": {
@@ -1250,9 +1269,9 @@
               "title": "Send power and speed together",
               "type": "boolean",
               "x-schema-form": { "type": "select", "titleMap": [{ "name": "On (default)", "value": true }, { "name": "Off", "value": false }] },
-              "description": "Turn off if the fan ignores commands that set both at once.",
+              "description": "Turn off if the fan ignores commands that set both at once, or to let toggling power preserve the fan's last speed.",
               "condition": {
-                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Fan'].includes(model.devices[arrayIndices].type);"
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['Fan', 'FanLight'].includes(model.devices[arrayIndices].type);"
               }
             },
             "useStringsFan": {
@@ -1325,6 +1344,33 @@
               "placeholder": "reverse",
               "condition": {
                 "functionBody": "return model.devices && model.devices[arrayIndices] && ['FanLight'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "dpFanMode": {
+              "title": "Fan mode DP",
+              "description": "Optional. Data point for fan operating modes (e.g. DP 2 with Normal/ECO/Sleep). Exposes each non-normal mode as a named switch inside the fan accessory.",
+              "type": "integer",
+              "placeholder": "2",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['FanLight'].includes(model.devices[arrayIndices].type);"
+              }
+            },
+            "fanModeNormalCommand": {
+              "title": "Normal fan mode value",
+              "description": "The mode DP value representing normal operation (sent when turning off an active mode switch or changing manual fan speed).",
+              "type": "string",
+              "placeholder": "Normal",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['FanLight'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].dpFanMode;"
+              }
+            },
+            "fanModes": {
+              "title": "Fan mode switches",
+              "description": "Comma-separated list (or JSON array) of mode DP values to expose as switches (e.g. ECO,Sleep). Defaults to ECO,Sleep.",
+              "type": ["string", "array"],
+              "placeholder": "ECO,Sleep",
+              "condition": {
+                "functionBody": "return model.devices && model.devices[arrayIndices] && ['FanLight'].includes(model.devices[arrayIndices].type) && model.devices[arrayIndices].dpFanMode;"
               }
             },
             "dpChildLock": {
